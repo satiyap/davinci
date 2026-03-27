@@ -1,0 +1,39 @@
+{
+  "name": "davinci-drawingsjs",
+  "version": "1.0.0",
+  "description": "Sequence diagram renderer CLI - DSL to SVG with zero dependencies",
+  "type": "module",
+  "bin": {
+    "davinci-drawingsjs": "./bin/davinci.js"
+  },
+  "scripts": {
+    "start": "node bin/davinci.js",
+    "test": "node --test test/*.test.js"
+  },
+  "files": [
+    "bin",
+    "src"
+  ],
+  "keywords": [
+    "sequence-diagram",
+    "sequence-diagrams",
+    "svg",
+    "png",
+    "cli",
+    "diagram",
+    "mermaid",
+    "plantuml",
+    "sequence",
+    "architecture",
+    "agent-skills",
+    "engineering"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/satiyap/davinci"
+  },
+  "optionalDependencies": {
+    "@resvg/resvg-js": "^2.6.2"
+  }
+}
