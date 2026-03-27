@@ -1,0 +1,186 @@
+/* ==========================================================================
+   Davinci Theme Definitions — CSS Custom Properties Reference
+   ==========================================================================
+   These are NOT consumed at runtime (themes are applied inline in SVG).
+   This file serves as a design reference / documentation of all theme palettes.
+   ========================================================================== */
+
+/* ---------- Default ---------- */
+[data-theme="default"] {
+  --background: #f8fafc;
+  --participant-fill: #ffffff;
+  --participant-stroke: #1e40af;
+  --participant-text: #1e40af;
+  --lifeline-stroke: #93c5fd;
+  --message-stroke: #1e40af;
+  --message-text: #1e40af;
+  --activation-fill: #dbeafe;
+  --activation-stroke: #1e40af;
+  --note-fill: #fef3c7;
+  --note-stroke: #d97706;
+  --note-text: #92400e;
+  --fragment-stroke: #3b82f6;
+  --fragment-fill: #eff6ff;
+  --fragment-text: #1e40af;
+  --title-text: #1e3a8a;
+}
+
+/* ---------- LIV Base (shared by all LIV variants) ---------- */
+/* --background: #ffffff
+   --participant-fill: #DCFCE7
+   --participant-stroke: #16A34A
+   --participant-text: #16A34A
+   --lifeline-stroke: #D1D5DB
+   --message-stroke: #374151
+   --message-text: #374151
+   --activation-fill: #DCFCE7
+   --activation-stroke: #15803D
+   --fragment-stroke: #D1D5DB
+   --fragment-fill: #F9FAFB
+   --fragment-text: #374151
+   --title-text: #374151 */
+
+/* ---------- LIV Vivid ---------- */
+[data-theme="liv-vivid"] {
+  --note-fill: #FFE4E6;
+  --note-stroke: #BE123C;
+  --note-text: #BE123C;
+
+  /* Layers */
+  --layer-app-primary: #2563EB;
+  --layer-app-bg: #DBEAFE;
+
+  --layer-gateway-primary: #7C3AED;
+  --layer-gateway-bg: #EDE9FE;
+
+  --layer-service-primary: #059669;
+  --layer-service-bg: #D1FAE5;
+
+  --layer-analytics-primary: #EA580C;
+  --layer-analytics-bg: #FFEDD5;
+
+  --layer-infrastructure-primary: #CA8A04;
+  --layer-infrastructure-bg: #FEF9C3;
+
+  --layer-datastore-primary: #0F766E;
+  --layer-datastore-bg: #CCFBF1;
+
+  --layer-externalservice-primary: #64748B;
+  --layer-externalservice-bg: #F1F5F9;
+}
+
+/* ---------- LIV Corporate ---------- */
+[data-theme="liv-corporate"] {
+  --note-fill: #FEF3C7;
+  --note-stroke: #A16207;
+  --note-text: #A16207;
+
+  /* Layers */
+  --layer-app-primary: #3730A3;
+  --layer-app-bg: #E0E7FF;
+
+  --layer-gateway-primary: #6B21A8;
+  --layer-gateway-bg: #F3E8FF;
+
+  --layer-service-primary: #0E7490;
+  --layer-service-bg: #D5F5F6;
+
+  --layer-analytics-primary: #B91C1C;
+  --layer-analytics-bg: #FEE2E2;
+
+  --layer-infrastructure-primary: #4B5563;
+  --layer-infrastructure-bg: #E5E7EB;
+
+  --layer-datastore-primary: #1E40AF;
+  --layer-datastore-bg: #DBEAFE;
+
+  --layer-externalservice-primary: #78716C;
+  --layer-externalservice-bg: #F5F5F4;
+}
+
+/* ---------- LIV Ocean ---------- */
+[data-theme="liv-ocean"] {
+  --note-fill: #FEF9C3;
+  --note-stroke: #A16207;
+  --note-text: #A16207;
+
+  /* Layers */
+  --layer-app-primary: #0E7490;
+  --layer-app-bg: #CFFAFE;
+
+  --layer-gateway-primary: #1D4ED8;
+  --layer-gateway-bg: #DBEAFE;
+
+  --layer-service-primary: #047857;
+  --layer-service-bg: #D1FAE5;
+
+  --layer-analytics-primary: #BE123C;
+  --layer-analytics-bg: #FFE4E6;
+
+  --layer-infrastructure-primary: #6D28D9;
+  --layer-infrastructure-bg: #EDE9FE;
+
+  --layer-datastore-primary: #3730A3;
+  --layer-datastore-bg: #E0E7FF;
+
+  --layer-externalservice-primary: #475569;
+  --layer-externalservice-bg: #F1F5F9;
+}
+
+/* ---------- LIV Earth ---------- */
+[data-theme="liv-earth"] {
+  --note-fill: #F3E8FF;
+  --note-stroke: #7E22CE;
+  --note-text: #7E22CE;
+
+  /* Layers */
+  --layer-app-primary: #B45309;
+  --layer-app-bg: #FEF3C7;
+
+  --layer-gateway-primary: #166534;
+  --layer-gateway-bg: #D1FAE5;
+
+  --layer-service-primary: #1E40AF;
+  --layer-service-bg: #DBEAFE;
+
+  --layer-analytics-primary: #9F1239;
+  --layer-analytics-bg: #FFE4E6;
+
+  --layer-infrastructure-primary: #57534E;
+  --layer-infrastructure-bg: #F5F5F4;
+
+  --layer-datastore-primary: #115E59;
+  --layer-datastore-bg: #CCFBF1;
+
+  --layer-externalservice-primary: #374151;
+  --layer-externalservice-bg: #E5E7EB;
+}
+
+/* ---------- LIV Neon ---------- */
+[data-theme="liv-neon"] {
+  --note-fill: #FEF2F2;
+  --note-stroke: #EF4444;
+  --note-text: #B91C1C;
+
+  /* Layers */
+  --layer-app-primary: #10B981;
+  --layer-app-bg: #ECFDF5;
+
+  --layer-gateway-primary: #D946EF;
+  --layer-gateway-bg: #FDF4FF;
+
+  --layer-service-primary: #3B82F6;
+  --layer-service-bg: #EFF6FF;
+
+  --layer-analytics-primary: #F97316;
+  --layer-analytics-bg: #FFF7ED;
+
+  --layer-infrastructure-primary: #EAB308;
+  --layer-infrastructure-bg: #FEFCE8;
+
+  --layer-datastore-primary: #14B8A6;
+  --layer-datastore-bg: #F0FDFA;
+
+  --layer-externalservice-primary: #94A3B8;
+  --layer-externalservice-bg: #F8FAFC;
+}

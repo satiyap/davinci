@@ -1,0 +1,181 @@
+export interface Example {
+  name: string;
+  description: string;
+  code: string;
+}
+
+export const examples: Example[] = [
+  {
+    name: 'Basic',
+    description: 'Simple message exchange',
+    code: `title: Basic Example
+
+participant Alice
+participant Bob
+
+Alice -> Bob: Hello Bob!
+Bob --> Alice: Hi Alice!
+Alice -> Bob: How are you?
+Bob --> Alice: I'm doing great!`,
+  },
+  {
+    name: 'Authentication Flow',
+    description: 'User login sequence',
+    code: `title: Authentication Flow
+
+participant User
+participant Browser
+participant Server
+participant Database
+
+User -> Browser: Enter credentials
+Browser -> Server: POST /login
+activate Server
+Server -> Database: Query user
+activate Database
+Database --> Server: User data
+deactivate Database
+Server --> Browser: Auth token
+deactivate Server
+Browser --> User: Login successful`,
+  },
+  {
+    name: 'API Request',
+    description: 'REST API call with error handling',
+    code: `title: API Request Flow
+
+participant Client
+participant API
+participant Cache
+participant DB
+
+Client -> API: GET /users/123
+activate API
+
+API -> Cache: Check cache
+alt cache hit
+  Cache --> API: Cached data
+  API --> Client: 200 OK (cached)
+else cache miss
+  API -> DB: SELECT user
+  activate DB
+  DB --> API: User record
+  deactivate DB
+  API -> Cache: Store in cache
+  API --> Client: 200 OK
+end
+
+deactivate API`,
+  },
+  {
+    name: 'Microservices',
+    description: 'Service-to-service communication',
+    code: `title: Order Processing
+
+participant Customer
+participant OrderService
+participant PaymentService
+participant InventoryService
+participant NotificationService
+
+Customer -> OrderService: Place order
+activate OrderService
+
+par Process payment and check inventory
+  OrderService -> PaymentService: Process payment
+  activate PaymentService
+  PaymentService --> OrderService: Payment confirmed
+  deactivate PaymentService
+and
+  OrderService -> InventoryService: Reserve items
+  activate InventoryService
+  InventoryService --> OrderService: Items reserved
+  deactivate InventoryService
+end
+
+OrderService -> NotificationService: Send confirmation
+NotificationService --> Customer: Order confirmed email
+
+OrderService --> Customer: Order placed successfully
+deactivate OrderService`,
+  },
+  {
+    name: 'WebSocket',
+    description: 'Real-time messaging',
+    code: `title: WebSocket Chat
+
+actor Alice
+actor Bob
+participant Server
+
+Alice -> Server: Connect WebSocket
+Server --> Alice: Connection established
+
+Bob -> Server: Connect WebSocket
+Server --> Bob: Connection established
+
+loop Real-time messaging
+  Alice -> Server: Send message
+  Server -> Bob: Forward message
+  note over Server: Message routing
+  Bob -> Server: Send reply
+  Server -> Alice: Forward reply
+end
+
+Alice -> Server: Disconnect
+Server --> Alice: Connection closed`,
+  },
+  {
+    name: 'Error Handling',
+    description: 'Retry and fallback patterns',
+    code: `title: Error Handling Pattern
+
+participant Client
+participant Service
+participant Fallback
+
+Client -> Service: Request
+activate Service
+
+alt Success
+  Service --> Client: 200 OK
+else Timeout
+  note right of Service: Request timed out
+  Client -> Service: Retry request
+  alt Retry success
+    Service --> Client: 200 OK
+  else Retry failed
+    Client -> Fallback: Fallback request
+    activate Fallback
+    Fallback --> Client: Fallback response
+    deactivate Fallback
+  end
+end
+
+deactivate Service`,
+  },
+  {
+    name: 'Notes Demo',
+    description: 'Different note positions',
+    code: `title: Notes Example
+
+participant Alice
+participant Bob
+participant Charlie
+
+note left of Alice: Alice is the sender
+note right of Charlie: Charlie is the receiver
+
+Alice -> Bob: Hello
+note over Bob: Bob processes the message
+
+Bob -> Charlie: Forward message
+note over Alice, Charlie: Message delivered to all parties
+
+Charlie --> Alice: Acknowledgment`,
+  },
+];
+
+export function getExampleByName(name: string): Example | undefined {
+  return examples.find(e => e.name === name);
+}

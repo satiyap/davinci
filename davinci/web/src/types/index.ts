@@ -1,0 +1,359 @@
+// Sequence Diagram Types
+
+export type ArrowType = 'solid' | 'dashed';
+export type ArrowHead = 'filled' | 'open' | 'cross' | 'circle' | 'none';
+
+export type ParticipantType =
+  | 'participant'
+  | 'actor'
+  | 'boundary'
+  | 'control'
+  | 'entity'
+  | 'database'
+  | 'collections'
+  | 'queue'
+  | 'rparticipant';
+
+export interface Participant {
+  id: string;
+  name: string;
+  alias?: string;
+  type: ParticipantType;
+  fill?: string;
+  border?: { color?: string; width?: number; dash?: string };
+}
+
+export interface ElementStyle {
+  backgroundColor?: string;
+  lineColor?: string;
+  textColor?: string;
+}
+
+export interface Message {
+  type: 'message';
+  from: string;
+  to: string;
+  text: string;
+  arrowType: ArrowType;
+  arrowHead: ArrowHead;
+  bidirectional?: boolean;
+  startMarker?: 'circle' | 'cross';
+  delay?: number;
+  style?: ElementStyle;
+  lineNumber: number;
+}
+
+export interface Activation {
+  type: 'activate' | 'deactivate';
+  participant: string;
+  lineNumber: number;
+}
+
+export interface Note {
+  type: 'note';
+  position: 'left' | 'right' | 'over' | 'across';
+  participants: string[];
+  text: string;
+  noteShape?: 'note' | 'box' | 'abox' | 'rbox';
+  style?: ElementStyle;
+  lineNumber: number;
+}
+
+export interface FragmentStart {
+  type: 'fragment_start';
+  fragmentType: 'alt' | 'opt' | 'loop' | 'par' | 'break' | 'critical' | 'ref' | 'seq' | 'strict' | 'neg' | 'ignore' | 'consider' | 'assert' | 'region' | 'group' | 'expandable';
+  label: string;
+  style?: ElementStyle;
+  lineNumber: number;
+}
+
+export interface FragmentElse {
+  type: 'fragment_else';
+  fragmentType: 'else' | 'and';
+  label: string;
+  lineNumber: number;
+}
+
+export interface FragmentEnd {
+  type: 'fragment_end';
+  lineNumber: number;
+}
+
+export interface Title {
+  type: 'title';
+  text: string;
+  lineNumber: number;
+}
+
+export interface ParticipantDeclaration {
+  type: 'participant_declaration';
+  participant: Participant;
+  lineNumber: number;
+}
+
+export interface BoxStart {
+  type: 'box_start';
+  title?: string;
+  color?: string;
+  lineNumber: number;
+}
+
+export interface BoxEnd {
+  type: 'box_end';
+  lineNumber: number;
+}
+
+export interface Reference {
+  type: 'reference';
+  participants: string[];
+  text: string;
+  lineNumber: number;
+}
+
+export interface Create {
+  type: 'create';
+  participantType: ParticipantType;
+  name: string;
+  alias?: string;
+  lineNumber: number;
+}
+
+export interface Destroy {
+  type: 'destroy';
+  participant: string;
+  lineNumber: number;
+}
+
+export interface Divider {
+  type: 'divider';
+  dividerType: 'line' | 'delay' | 'tear';
+  text: string;
+  height?: number;
+  style?: ElementStyle;
+  lineNumber: number;
+}
+
+export interface Space {
+  type: 'space';
+  pixels: number;
+  lineNumber: number;
+}
+
+export interface Delay {
+  type: 'delay';
+  text?: string;
+  lineNumber: number;
+}
+
+export interface Autonumber {
+  type: 'autonumber';
+  enabled: boolean;
+  start?: number;
+  increment?: number;
+  resume?: boolean;
+  lineNumber: number;
+}
+
+export interface AutoActivate {
+  type: 'autoactivate';
+  enabled: boolean;
+  lineNumber: number;
+}
+
+export interface ParticipantGroupStart {
+  type: 'participant_group_start';
+  label: string;
+  color?: string;
+  border?: LifelineStyle;
+  lineNumber: number;
+}
+
+export interface ParticipantGroupEnd {
+  type: 'participant_group_end';
+  lineNumber: number;
+}
+
+export interface FrameStart {
+  type: 'frame_start';
+  title: string;
+  color?: string;
+  lineNumber: number;
+}
+
+export interface FrameEnd {
+  type: 'frame_end';
+  lineNumber: number;
+}
+
+export interface BottomParticipants {
+  type: 'bottom_participants';
+  lineNumber: number;
+}
+
+export type DiagramElement =
+  | Message
+  | Activation
+  | Note
+  | FragmentStart
+  | FragmentElse
+  | FragmentEnd
+  | Title
+  | ParticipantDeclaration
+  | BoxStart
+  | BoxEnd
+  | Reference
+  | Create
+  | Destroy
+  | Divider
+  | Space
+  | Delay
+  | Autonumber
+  | AutoActivate
+  | ParticipantGroupStart
+  | ParticipantGroupEnd
+  | FrameStart
+  | FrameEnd
+  | BottomParticipants;
+
+export interface ParseError {
+  line: number;
+  message: string;
+}
+
+export interface LifelineStyle {
+  color?: string;
+  width?: number;
+  dash?: string; // 'solid' | 'dashed' | 'dotted'
+}
+
+export interface ActiveStyle {
+  fill?: string;
+  border?: LifelineStyle; // color;width;dash for border
+}
+
+export interface ParseResult {
+  title?: string;
+  participants: Participant[];
+  elements: DiagramElement[];
+  errors: ParseError[];
+  bottomParticipants?: boolean;
+  participantSpacing?: { mode: 'min' | 'abs'; value: number };
+  lifelineStyle?: LifelineStyle;
+  lifelineStyles?: Map<string, LifelineStyle>;
+  activeStyle?: ActiveStyle;
+  activeStyles?: Map<string, ActiveStyle>;
+  participantLayers?: Map<string, string>;
+  layerStyles?: Record<string, import('./index').LayerStyle>;
+  themeName?: string;
+  participantStyle?: { fill?: string; border?: { color?: string; width?: number; dash?: string } };
+  messageStyle?: { color?: string; width?: number; dash?: string };
+}
+
+// Renderer types
+export interface FontSizes {
+  body: number;
+  note: number;
+  title: number;
+  participant: number;
+  fragment: number;
+  legend: number;
+}
+
+export interface Spacing {
+  participantNamePadding: number;
+  postParticipant: number;
+  messagePadding: number;
+  noteTextPadding: number;
+  noteConnector: number;
+  noteEdgePadding: number;
+  fragmentHeader: number;
+  fragmentElse: number;
+  fragmentEnd: number;
+  fragmentSidePadding: number;
+  groupTopOffset: number;
+  frameOffsetSmall: number;
+  frameOffsetWithGroups: number;
+  frameSidePadding: number;
+  lifelineExtension: number;
+  titleBottomMargin: number;
+  defaultSpacePixels: number;
+}
+
+export interface ElementSizes {
+  selfMessageExtra: number;
+  selfMessageWidth: number;
+  selfMessageHeight: number;
+  referenceHeight: number;
+  referenceBoxHeight: number;
+  minDbQueueHeight: number;
+  titleLineHeight: number;
+  destroyHeight: number;
+  destroyOffset: number;
+  frameEndExtension: number;
+  frameTopOffset: number;
+  boxTopOffset: number;
+}
+
+export interface LayoutConfig {
+  participantWidth: number;
+  participantHeight: number;
+  participantGap: number;
+  messageHeight: number;
+  noteWidth: number;
+  noteHeight: number;
+  padding: number;
+  activationWidth: number;
+  fragmentPadding: number;
+  fontSize: FontSizes;
+  spacing: Spacing;
+  sizes: ElementSizes;
+  lineHeightMultiplier: number;
+}
+
+export interface LayerStyle {
+  primary: string;
+  background: string;
+  activationStroke?: string;
+  label?: string;
+}
+
+export interface Theme {
+  name: string;
+  background: string;
+  participantFill: string;
+  participantStroke: string;
+  participantText: string;
+  lifelineStroke: string;
+  messageStroke: string;
+  messageText: string;
+  activationFill: string;
+  activationStroke: string;
+  noteFill: string;
+  noteStroke: string;
+  noteText: string;
+  fragmentStroke: string;
+  fragmentFill: string;
+  fragmentText: string;
+  titleText: string;
+  layers?: Record<string, LayerStyle>;
+}
+
+export interface Position {
+  x: number;
+  y: number;
+}
+
+export interface RenderedElement {
+  type: string;
+  svg: string;
+  bounds: { x: number; y: number; width: number; height: number };
+}
+
+// Active activation tracking
+export interface ActiveActivation {
+  participant: string;
+  startY: number;
+  depth: number;
+  lineNumber: number;
+  auto?: boolean;
+}
