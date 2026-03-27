@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Davinci — Node vs Python Comparison</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #e2e8f0; padding: 20px; }
+    h1 { text-align: center; color: #38bdf8; margin-bottom: 6px; font-size: 28px; }
+    .subtitle { text-align: center; color: #64748b; margin-bottom: 24px; font-size: 13px; }
+
+    /* Controls */
+    .controls { display: flex; justify-content: center; gap: 12px; margin-bottom: 24px; flex-wrap: wrap; align-items: center; }
+    .controls label { font-size: 13px; color: #94a3b8; }
+    .controls select, .controls button { background: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 6px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+    .controls select:hover, .controls button:hover { border-color: #38bdf8; }
+    .controls button.active { background: #0ea5e9; border-color: #0ea5e9; color: #fff; }
+
+    /* TOC */
+    .toc { background: #1e293b; border-radius: 10px; padding: 16px; margin-bottom: 24px; }
+    .toc h2 { color: #38bdf8; font-size: 16px; margin-bottom: 10px; }
+    .toc-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px; list-style: none; }
+    .toc-list a { color: #93c5fd; text-decoration: none; padding: 4px 8px; border-radius: 4px; display: block; font-size: 13px; }
+    .toc-list a:hover { background: #334155; }
+
+    /* Example card */
+    .example { background: #1e293b; border-radius: 10px; margin-bottom: 28px; overflow: hidden; }
+    .example-header { background: #0f172a; padding: 10px 16px; font-size: 16px; font-weight: 600; color: #38bdf8; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; }
+    .example-header .status { font-size: 12px; font-weight: 400; }
+    .match { color: #4ade80; }
+    .diff { color: #f87171; }
+
+    /* 2x2 grid */
+    .grid { display: grid; grid-template-columns: 1fr 1fr; }
+    .cell { border: 1px solid #334155; position: relative; overflow: auto; background: #fff; }
+    .cell-label { position: sticky; top: 0; left: 0; z-index: 2; background: #0f172a; color: #94a3b8; font-size: 11px; font-weight: 600; padding: 4px 10px; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid #334155; border-right: 1px solid #334155; display: inline-block; }
+    .cell-label.node { color: #facc15; }
+    .cell-label.python { color: #a78bfa; }
+    .cell img, .cell svg { max-width: 100%; height: auto; display: block; }
+    .cell object { width: 100%; min-height: 150px; display: block; }
+
+    /* Overlay diff mode */
+    .overlay-wrap { position: relative; }
+    .overlay-wrap .overlay-img { position: absolute; top: 0; left: 0; mix-blend-mode: difference; opacity: 0.8; }
+
+    @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <h1>Davinci — Node vs Python Comparison</h1>
+  <p class="subtitle">Side-by-side SVG &amp; PNG output from both CLIs · 20 examples</p>
+
+  <div class="controls">
+    <label>View:</label>
+    <button class="active" onclick="setView('grid',this)">2×2 Grid</button>
+    <button onclick="setView('svg-only',this)">SVG Only</button>
+    <button onclick="setView('png-only',this)">PNG Only</button>
+    <label style="margin-left:12px">Format:</label>
+    <button class="active" onclick="toggleFmt('img',this)" id="btn-img">IMG tags</button>
+    <button onclick="toggleFmt('obj',this)" id="btn-obj">SVG object</button>
+  </div>
+
+  <div class="toc">
+    <h2>Examples</h2>
+    <ul class="toc-list" id="toc"></ul>
+  </div>
+  <div id="gallery"></div>
+
+<script>
+const EXAMPLES = [
+  ["01-participants", "Participant Types"],
+  ["02-messages", "Messages & Arrows"],
+  ["03-delays", "Delayed Messages"],
+  ["04-activation", "Activation"],
+  ["05-notes", "Notes"],
+  ["06-fragments", "Fragments"],
+  ["07-create-destroy", "Create & Destroy"],
+  ["08-spacing", "Spacing & Dividers"],
+  ["09-autonumber", "Autonumbering"],
+  ["10-boxes-groups", "Boxes & Groups"],
+  ["11-global-styles", "Global Styles"],
+  ["12-lifeline-styles", "Lifeline Styles"],
+  ["13-text-formatting", "Text Formatting"],
+  ["14-multiline-title", "Multiline Title"],
+  ["15-bottom-participants", "Bottom Participants"],
+  ["16-frames", "Frames"],
+  ["17-complex", "E-Commerce Flow"],
+  ["18-ott-streaming", "OTT Streaming"],
+  ["19-food-delivery", "Food Delivery"],
+  ["20-cicd", "CI/CD Pipeline"],
+];
+
+let currentView = 'grid';
+let svgMode = 'img'; // 'img' or 'obj'
+
+function setView(v, btn) {
+  currentView = v;
+  document.querySelectorAll('.controls button').forEach(b => {
+    if (b.id !== 'btn-img' && b.id !== 'btn-obj') b.classList.remove('active');
+  });
+  btn.classList.add('active');
+  render();
+}
+function toggleFmt(mode, btn) {
+  svgMode = mode;
+  document.getElementById('btn-img').classList.toggle('active', mode === 'img');
+  document.getElementById('btn-obj').classList.toggle('active', mode === 'obj');
+  render();
+}
+
+function svgTag(src) {
+  if (svgMode === 'obj') return `<object data="${src}" type="image/svg+xml"></object>`;
+  return `<img src="${src}" />`;
+}
+
+function render() {
+  const toc = document.getElementById('toc');
+  const gallery = document.getElementById('gallery');
+  toc.innerHTML = '';
+  gallery.innerHTML = '';
+
+  EXAMPLES.forEach(([base, title], i) => {
+    const num = i + 1;
+    const id = `ex-${base}`;
+    // TOC
+    const li = document.createElement('li');
+    li.innerHTML = `<a href="#${id}">${num}. ${title}</a>`;
+    toc.appendChild(li);
+
+    const nodeSvg = `help/${base}-node.svg`;
+    const nodePng = `help/${base}-node.png`;
+    const pySvg = `help/${base}-python.svg`;
+    const pyPng = `help/${base}-python.png`;
+
+    let cells = '';
+    const showSvg = currentView === 'grid' || currentView === 'svg-only';
+    const showPng = currentView === 'grid' || currentView === 'png-only';
+    const cols = (showSvg && showPng) ? '1fr 1fr' : '1fr';
+
+    if (showSvg) {
+      cells += `
+        <div class="cell"><span class="cell-label node">Node SVG</span>${svgTag(nodeSvg)}</div>
+        <div class="cell"><span class="cell-label python">Python SVG</span>${svgTag(pySvg)}</div>`;
+    }
+    if (showPng) {
+      cells += `
+        <div class="cell"><span class="cell-label node">Node PNG</span><img src="${nodePng}" /></div>
+        <div class="cell"><span class="cell-label python">Python PNG</span><img src="${pyPng}" /></div>`;
+    }
+
+    gallery.innerHTML += `
+      <div class="example" id="${id}">
+        <div class="example-header">${num}. ${title}</div>
+        <div class="grid" style="grid-template-columns:${cols}">${cells}</div>
+      </div>`;
+  });
+}
+
+render();
+</script>
+</body>
+</html>
