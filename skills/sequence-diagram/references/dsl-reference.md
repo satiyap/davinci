@@ -1,0 +1,663 @@
+# Davinci DSL Reference
+
+Complete reference for the Davinci sequence diagram DSL syntax. This document reflects the current implementation.
+
+---
+
+## Table of Contents
+
+1. [Comments](#comments)
+2. [Title](#title)
+3. [Themes](#themes)
+4. [Participants](#participants)
+5. [Bottom Participants](#bottom-participants)
+6. [Messages](#messages)
+7. [Non-Instantaneous Messages](#non-instantaneous-messages)
+8. [Activation](#activation)
+9. [Auto Activation](#auto-activation)
+10. [Notes and Boxes](#notes-and-boxes)
+11. [Fragments](#fragments)
+12. [Dividers](#dividers)
+13. [Delay](#delay)
+14. [Spacing](#spacing)
+15. [Create and Destroy](#create-and-destroy)
+16. [References](#references)
+17. [Autonumber](#autonumber)
+18. [Participant Groups](#participant-groups)
+19. [Boxes](#boxes)
+20. [Frame](#frame)
+21. [Layers](#layers)
+22. [Global Styles](#global-styles)
+23. [Text Formatting](#text-formatting)
+24. [Colors](#colors)
+25. [Participant Spacing](#participant-spacing)
+26. [Full Example](#full-example)
+
+---
+
+## Comments
+
+Lines starting with `#` are ignored.
+
+```
+# This is a comment
+```
+
+---
+
+## Title
+
+Displayed at the top of the diagram. Supports `\n` for line breaks.
+
+```
+title: My Diagram Title
+title My Diagram Title
+title: Line One\nLine Two
+```
+
+Both forms (with and without colon) are supported.
+
+---
+
+## Themes
+
+Set the diagram color theme.
+
+```
+theme vivid
+```
+
+Available themes: `default`, `vivid`, `corporate`, `ocean`, `earth`, `neon`.
+
+| Theme | Preview |
+|---|---|
+| `vivid` | ![vivid](images/26-theme-vivid.png) |
+| `corporate` | ![corporate](images/27-theme-corporate.png) |
+
+---
+
+## Participants
+
+### Participant Types
+
+| Keyword        | Shape                    |
+|----------------|--------------------------|
+| `participant`  | Rectangle                |
+| `rparticipant` | Rounded rectangle        |
+| `actor`        | Stick figure             |
+| `boundary`     | Boundary icon            |
+| `control`      | Control icon             |
+| `entity`       | Entity icon              |
+| `database`     | Cylinder                 |
+| `collections`  | Stacked boxes            |
+| `queue`        | Horizontal cylinder      |
+
+### Declaration Syntax
+
+```
+participant Alice
+actor Bob
+database "My Database" as DB
+rparticipant "Rounded Box" as RB
+```
+
+Participants can also be created implicitly on first use in a message. Use `as` to create a short alias. Quoted names support spaces and `\n` line breaks.
+
+![All participant types](images/01-participants.png)
+
+### Participant Styling
+
+Append `#fill` and/or `#borderColor;width;dash` after the name:
+
+```
+participant Alice #lightblue
+database DB #E0F2FE #0284C7;2;dashed
+actor Bob #yellow #orange;4
+boundary Boundary #salmon #red
+participant Plain #pink ;0
+```
+
+Format: `<type> <name> [#fill] [#borderColor;width;dash] [as <alias>]`
+
+![Styled participants](images/02-participant-styling.png)
+
+---
+
+## Bottom Participants
+
+Repeat participant headers at the bottom of the diagram.
+
+```
+bottomparticipants true
+```
+
+![Bottom participants](images/25-bottom-participants.png)
+
+---
+
+## Messages
+
+### Arrow Syntax
+
+| Arrow    | Line   | Head   | Meaning              |
+|----------|--------|--------|----------------------|
+| `->`     | Solid  | Filled | Synchronous call     |
+| `->>`    | Solid  | Open   | Asynchronous call    |
+| `-->`    | Dashed | Filled | Return / response    |
+| `-->>`   | Dashed | Open   | Async return         |
+| `-x`     | Solid  | Cross  | Lost / failed        |
+| `--x`    | Dashed | Cross  | Lost (dashed)        |
+| `->o`    | Solid  | Circle | Circle endpoint      |
+| `o->`    | Solid  | Filled | Found message (circle start) |
+
+```
+Alice -> Bob: Synchronous (solid, filled)
+Alice ->> Bob: Async (solid, open)
+Alice --> Bob: Return (dashed, filled)
+Alice -->> Bob: Async return (dashed, open)
+Alice -x Bob: Lost (cross)
+Alice ->o Bob: Circle end
+Alice <-> Bob: Bidirectional
+```
+
+![Arrow types](images/03-messages.png)
+
+### Self Messages, Left-Pointing Arrows, and Color
+
+```
+Alice -> Alice: Self call          # self message
+Alice <- Bob: Response             # left-pointing
+Alice <-> Bob: Both directions     # bidirectional
+Alice -> Bob: Error #red           # colored message
+Alice -> Bob: Success #22C55E      # hex color
+```
+
+![Self messages and color](images/04-self-message-color.png)
+
+---
+
+## Non-Instantaneous Messages
+
+Slanted arrows showing time delay. The `(N)` is placed on the arrowhead side:
+
+```
+Client -> (2)Server: Slow request       # right-pointing
+Client <-(2) Server: Slow response      # left-pointing
+```
+
+The number represents vertical offset in message-height units.
+
+![Delay messages](images/05-delay-messages.png)
+
+---
+
+## Activation
+
+### Manual Activation
+
+```
+activate Alice
+Alice -> Bob: Request
+activate Bob
+Bob --> Alice: Response
+deactivate Bob
+deactivate Alice
+```
+
+Nested calls create stacked (deeper) activation boxes.
+
+![Activation](images/06-activation.png)
+
+---
+
+## Auto Activation
+
+When enabled, `->` auto-activates the target, and `-->` auto-deactivates the sender.
+
+```
+autoactivate on
+Client -> Server: HTTP Request
+Server -> DB: Query
+DB --> Server: Results
+Server --> Client: Response
+autoactivate off
+```
+
+![Auto activation](images/07-autoactivation.png)
+
+---
+
+## Notes and Boxes
+
+### Note Shapes
+
+| Keyword | Shape                      |
+|---------|----------------------------|
+| `note`  | Folded corner rectangle    |
+| `box`   | Plain rectangle            |
+| `abox`  | Hexagonal (angled sides)   |
+| `rbox`  | Rounded rectangle          |
+
+### Positions
+
+All shapes support `left of`, `right of`, `over` (single or spanning), and `across`:
+
+```
+note left of Alice: Left note
+note right of Bob: Right note
+note over Alice, Bob: Spanning note
+note across: Full-width note
+box right of Alice: Box note
+abox over Bob: Angled box
+rbox left of Alice: Rounded box
+```
+
+![Notes](images/08-notes.png)
+
+### Multiline Notes
+
+```
+note right of Bob
+  Processing the request
+  Step 1: Validate
+  Step 2: Execute
+  Step 3: Return
+end note
+```
+
+![Multiline note](images/09-multiline-note.png)
+
+---
+
+## Fragments
+
+### Fragment Types
+
+| Keyword      | UML Meaning                |
+|--------------|----------------------------|
+| `alt`        | Alternative (if/else)      |
+| `opt`        | Optional                   |
+| `loop`       | Loop / iteration           |
+| `par`        | Parallel                   |
+| `break`      | Break out of enclosing     |
+| `critical`   | Critical region            |
+| `ref`        | Reference                  |
+| `seq`        | Weak sequencing            |
+| `strict`     | Strict sequencing          |
+| `neg`        | Negative (invalid)         |
+| `ignore`     | Ignore messages            |
+| `consider`   | Consider messages          |
+| `assert`     | Assertion                  |
+| `region`     | Expansion region           |
+| `group`      | Custom grouping            |
+| `expandable` | Expandable group           |
+
+### Alt / Else
+
+```
+alt Status is OK
+  Bob --> Alice: 200 OK
+else Status is error
+  Bob --> Alice: 500 Error
+  Alice -> Charlie: Log error
+end
+```
+
+![Alt/else fragment](images/10-fragments-alt.png)
+
+### Par / And, Loop, Opt
+
+Use `and` instead of `else` for parallel sections:
+
+```
+par Task A
+  Alice -> Bob: Request A
+and Task B
+  Alice -> Charlie: Request B
+end
+
+loop Every 5 seconds
+  Alice -> Bob: Heartbeat
+end
+
+opt Has permission
+  Alice -> Charlie: Access granted
+end
+```
+
+![Fragment variety](images/11-fragments-variety.png)
+
+### Nesting
+
+Fragments nest arbitrarily:
+
+```
+alt Authenticated
+  Auth --> Client: Token
+  Client -> API: Request + Token
+  opt Admin user
+    API -> API: Load admin panel
+  end
+  API --> Client: Response
+else Failed
+  Auth --> Client: 401 Unauthorized
+end
+```
+
+![Nested fragments](images/12-nested-fragments.png)
+
+---
+
+## Dividers
+
+Horizontal separators across the diagram.
+
+```
+divider: Phase 2                     # plain divider
+== Section Break ==                  # alternate syntax
+divider delay: Waiting for approval  # delay style
+divider tear: Much later...          # tear style
+```
+
+Delay and tear dividers support optional height: `divider delay with height 40: text`
+
+![Dividers](images/13-dividers.png)
+
+---
+
+## Delay
+
+Renders a dashed gap with optional centered text.
+
+```
+...
+... Waiting for events
+... Line one\nLine two
+```
+
+![Delay](images/14-delay.png)
+
+---
+
+## Spacing
+
+Insert vertical spacing between elements.
+
+```
+space           # default 30px
+space 2         # 2 lines (90px)
+space -1        # negative: pull up 45px
+space 50px      # exact pixels
+```
+
+When no unit is specified, the number is multiplied by 45px. With `px` suffix, the value is used directly.
+
+![Spacing](images/15-spacing.png)
+
+---
+
+## Create and Destroy
+
+Dynamically create or destroy participants mid-diagram.
+
+```
+create database DB
+Bob -> DB: Initialize
+Bob -> DB: Insert data
+DB --> Bob: Confirmed
+destroy DB
+```
+
+`create` supports all participant types and aliases: `create actor "New User" as User`
+
+![Create and destroy](images/16-create-destroy.png)
+
+---
+
+## References
+
+A reference box spanning one or more participants:
+
+```
+ref over Alice, Bob: See Authentication Flow
+ref over Bob, Charlie: See Data Processing
+```
+
+![References](images/17-reference.png)
+
+---
+
+## Autonumber
+
+Automatically number messages.
+
+```
+autonumber                # start from 1, increment 1
+autonumber 10             # start from 10, increment 1
+autonumber 10 5           # start from 10, increment 5
+autonumber off            # stop numbering
+autonumber resume         # resume from last number
+```
+
+![Autonumber](images/18-autonumber.png)
+
+---
+
+## Participant Groups
+
+Draw a labeled border around a set of participants. `group` and `participantgroup` are interchangeable.
+
+```
+group Frontend #E0F2FE #0284C7;2;dashed
+  participant Browser
+  participant App
+end group
+
+group Backend #F0FDF4 #16A34A;2
+  participant API
+  participant Worker
+end group
+```
+
+Format: `group [#fill] [#borderColor;width;dash] <label>`
+
+Groups can be nested.
+
+![Participant groups](images/19-participant-groups.png)
+
+---
+
+## Boxes
+
+Group participants with a visual background box. `box` and `rect` are interchangeable.
+
+```
+box "Frontend" #E0F2FE
+  participant Browser
+  participant App
+end box
+```
+
+![Boxes](images/20-boxes.png)
+
+---
+
+## Frame
+
+Wrap the diagram in a UML frame.
+
+```
+frame "sd Authentication Flow"
+  User -> Server: Login
+  Server -> DB: Validate
+  DB --> Server: OK
+  Server --> User: Token
+end frame
+```
+
+Supports an optional color: `frame "Title" #3B82F6`
+
+![Frame](images/21-frame.png)
+
+---
+
+## Layers
+
+Assign participants to architectural layers. Layers color-code participant headers and lifelines, and render a legend at the bottom.
+
+### Built-in Layers
+
+Themes `vivid`, `corporate`, `ocean`, `earth`, and `neon` include these built-in layers:
+
+| Layer Name         | Typical Use                |
+|--------------------|----------------------------|
+| `app`              | Frontend / client apps     |
+| `gateway`          | API gateways               |
+| `service`          | Backend services           |
+| `analytics`        | Analytics, monitoring      |
+| `infrastructure`   | Infra, queues, caches      |
+| `datastore`        | Databases, storage         |
+| `externalservice`  | Third-party services       |
+
+### Usage
+
+```
+theme vivid
+
+layer app Customer
+layer gateway Gateway
+layer service OrderSvc, PaymentSvc
+layer datastore OrderDB
+```
+
+### Custom Layer Styles
+
+```
+layerstyle backend #7C3AED #EDE9FE
+layerstyle "Backend Service" as backend #7C3AED #EDE9FE
+```
+
+Format: `layerstyle [\"Label\" as] <id> #primaryColor #backgroundColor`
+
+![Layers](images/22-layers.png)
+
+---
+
+## Global Styles
+
+Override default styling for all elements of a given type.
+
+```
+participantstyle #F0FDF4 #16A34A;2;dashed
+messagestyle #DC2626;2
+lifelinestyle #9CA3AF;1;dashed
+activecolor #DBEAFE #1E40AF;2
+```
+
+Per-participant overrides:
+
+```
+lifelinestyle Alice #3B82F6;2;solid
+activecolor Bob #FEF3C7 #D97706;2
+```
+
+![Global styles](images/23-global-styles.png)
+
+---
+
+## Text Formatting
+
+Inline formatting works in message text, notes, and labels.
+
+| Syntax             | Result          |
+|--------------------|-----------------|
+| `**bold**`         | Bold            |
+| `//italic//`       | Italic          |
+| `__underline__`    | Underline       |
+| `~~strikethrough~~`| Strikethrough   |
+| `\n`               | Line break      |
+
+```
+Alice -> Bob: **bold** message
+Bob --> Alice: //italic// response
+Alice -> Bob: __underlined__ text
+Bob --> Alice: ~~strikethrough~~ old
+Alice -> Bob: Line one\nLine two
+```
+
+![Text formatting](images/24-text-formatting.png)
+
+---
+
+## Colors
+
+Anywhere a `#color` is accepted:
+
+- Hex: `#FF0000`, `#f00`, `#FF000080` (with alpha)
+- CSS named colors: `#red`, `#steelblue`, `#coral`
+- Transparent: `#nofill`
+
+### Style Token Format
+
+Border/line style tokens use semicolons: `#color;width;dash`
+
+- `#1E40AF;2;dashed` — blue, 2px, dashed
+- `#000;1;dotted` — black, 1px, dotted
+- `;2;solid` — default color, 2px, solid
+- `#red` — just color
+
+Dash values: `solid`, `dashed`, `dotted`
+
+---
+
+## Participant Spacing
+
+Control horizontal distance between participants.
+
+```
+participantspacing 200          # minimum 200px gap
+participantspacing min;200      # same as above (explicit)
+participantspacing abs;250      # absolute 250px gap
+```
+
+Format: `participantspacing [min|abs;]<pixels>`
+
+---
+
+## Full Example
+
+```
+title: Order Processing
+
+theme vivid
+
+actor Customer
+participant "Web App" as App
+participant "Order Service" as Orders
+database "Order DB" as DB
+queue "Event Bus" as Bus
+
+layer app Customer, App
+layer service Orders
+layer datastore DB
+layer infrastructure Bus
+
+autoactivate on
+
+Customer -> App: Place order
+App -> Orders: Create order
+Orders -> DB: Insert order
+DB --> Orders: Confirmed
+Orders -> Bus: Publish OrderCreated
+Bus --> Orders: Ack
+
+alt Payment succeeds
+  Orders --> App: Order confirmed
+  App --> Customer: Show confirmation
+else Payment fails
+  Orders --> App: Order failed
+  App --> Customer: Show error
+end
+```
+
+![Full example](images/28-full-example.png)
