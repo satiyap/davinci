@@ -2,17 +2,29 @@
 name: sequence-diagram
 description: Generate sequence diagram SVG/PNG images from Davinci DSL text. Use when the user asks to create, render, or export sequence diagrams, architecture flows, or interaction diagrams.
 license: MIT
-compatibility: Requires Node.js 18+ with @resvg/resvg-js for PNG output. The CLI is located at davinci/node-cli/.
+compatibility: Requires bun (https://bun.sh) to build the CLI once. After `bun run build`, the CLI is a self-contained binary with no further dependencies. SVG needs nothing extra; PNG is built in.
 metadata:
   author: satiyap
-  version: "1.0.0"
+  version: "3.0.0"
 ---
 
 # Sequence Diagram Generator
 
-Render sequence diagrams from Davinci DSL using the Node CLI at `davinci/node-cli/bin/davinci.js`.
+Render sequence diagrams from Davinci DSL using the Davinci CLI, which is powered by the
+shared `@davinci/engine` (the same engine the web app runs).
 
 See [references/dsl-reference.md](references/dsl-reference.md) for the full DSL syntax.
+
+## One-time setup (build the binary)
+
+From the repository root:
+
+```bash
+cd davinci/cli && bun install && bun run build && cd -
+```
+
+This produces a self-contained executable at `davinci/cli/dist/davinci` (SVG + PNG, no
+runtime dependencies). Reuse it for every render below.
 
 ## Quick Start
 
@@ -21,28 +33,30 @@ See [references/dsl-reference.md](references/dsl-reference.md) for the full DSL 
 
 ## Commands
 
+Paths are relative to the repository root.
+
 ### SVG output (default)
 
 ```bash
-node davinci/node-cli/bin/davinci.js input.dsl -o output.svg
+davinci/cli/dist/davinci input.dsl -o output.svg
 ```
 
 ### PNG output
 
 ```bash
-node davinci/node-cli/bin/davinci.js input.dsl -f png -o output.png
+davinci/cli/dist/davinci input.dsl -f png -o output.png
 ```
 
 ### Retina PNG (2x scale)
 
 ```bash
-node davinci/node-cli/bin/davinci.js input.dsl -f png -s 2 -o output.png
+davinci/cli/dist/davinci input.dsl -f png -s 2 -o output.png
 ```
 
 ### With theme
 
 ```bash
-node davinci/node-cli/bin/davinci.js input.dsl -t vivid -o output.svg
+davinci/cli/dist/davinci input.dsl -t vivid -o output.svg
 ```
 
 Available themes: `default`, `vivid`, `corporate`, `ocean`, `earth`, `neon`.
@@ -52,7 +66,15 @@ Available themes: `default`, `vivid`, `corporate`, `ocean`, `earth`, `neon`.
 ```bash
 echo 'participant A
 participant B
-A -> B: Hello' | node davinci/node-cli/bin/davinci.js - -o output.svg
+A -> B: Hello' | davinci/cli/dist/davinci - -o output.svg
+```
+
+### No-build shortcut (SVG only)
+
+If you only need SVG and don't want to build the binary, run the source with bun:
+
+```bash
+bun davinci/cli/src/davinci.ts input.dsl -o output.svg
 ```
 
 ## CLI Options
@@ -60,8 +82,8 @@ A -> B: Hello' | node davinci/node-cli/bin/davinci.js - -o output.svg
 | Flag | Description |
 |---|---|
 | `-o, --output <file>` | Output file (default: stdout) |
-| `-f, --format <fmt>` | `svg` (default) or `png` |
-| `-s, --scale <n>` | Scale factor for PNG (default: 1) |
+| `-f, --format <fmt>` | `svg` (default) or `png` (auto-detected from a `.png` output path) |
+| `-s, --scale <n>` | Scale factor for PNG (default: 1, try 2 for retina) |
 | `-t, --theme <name>` | Color theme |
 
 ## Workflow

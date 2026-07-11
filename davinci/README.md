@@ -60,11 +60,16 @@ end
 - **Text formatting** — `**bold**`, `//italic//`, `__underline__`, `~~strikethrough~~`, multiline with `\n`
 - **Export** — SVG and PNG, or share via compressed URL
 - **Static site** — build once, deploy anywhere (GitHub Pages, S3, local file), no server needed
-- **CLI renderers** — Node.js and Python CLIs for scripting and CI pipelines
+- **CLI as a single binary** — the same engine, compiled to a standalone executable for scripting and CI
 
 ## Quick Start
 
-### Web App (recommended)
+Davinci is **one engine** (`engine/` — TypeScript, zero runtime dependencies) with two
+front-ends over it: a client-side **web app** for live editing, and a **CLI** that compiles to
+a single standalone binary for scripting, CI, and batch rendering. Both run the exact same
+engine, so a DSL feature written once shows up in both.
+
+### Web App
 
 ```bash
 cd web
@@ -84,31 +89,33 @@ open dist/index.html    # works directly, no server needed
 
 The `dist/` folder is a fully self-contained static site (~170KB gzipped). Deploy it anywhere.
 
-### Node CLI
+### CLI (single binary)
+
+Requires [bun](https://bun.sh) to build. From the repo root:
 
 ```bash
-cd node-cli
-npm install
-npx davinci input.dsl -o output.svg
+cd cli && bun install && bun run build      # → cli/dist/davinci (self-contained)
+./dist/davinci input.dsl -o output.svg      # SVG (PNG auto-detected from a .png path)
+./dist/davinci input.dsl -f png -s 2 -o output@2x.png
 ```
 
-### Python CLI
-
-```bash
-cd python-cli
-python -m davinci input.dsl -o output.svg
-```
+The binary bundles the engine and a WASM rasterizer — nothing else to install to run it. Or
+skip the build and render SVG straight from source: `bun cli/src/davinci.ts in.dsl -o out.svg`.
 
 ## Project Structure
 
 ```
 davinci/
-├── web/           Vue 3 + TypeScript + Vite web app
-├── node-cli/      Node.js CLI renderer
-├── python-cli/    Python CLI renderer
-├── examples/      Shared DSL examples (27 files)
+├── engine/        The one engine — TypeScript parser + layout + SVG renderer (zero deps)
+├── web/           Vue 3 + Vite app; imports @davinci/engine, runs it in the browser
+├── cli/           Thin CLI over the engine; compiles to a single binary via bun
+├── examples/      Shared DSL examples (used by the web app and the engine tests)
 └── docs/          DSL reference and implementation docs
 ```
+
+There is **one** rendering engine. The web app and the CLI both import `@davinci/engine`; no
+logic is duplicated. See [MAINTAINING.md](MAINTAINING.md) for how the front-ends consume it and
+how to make a DSL change.
 
 ## DSL Reference
 
@@ -277,11 +284,11 @@ Style tokens: `#color;width;dash` → `#1E40AF;2;dashed` · `#000;1;dotted` · `
 
 | Component | Technology |
 |---|---|
-| Web app | Vue 3, TypeScript, Vite |
+| Engine | TypeScript, zero runtime dependencies (`@davinci/engine`) |
+| Web app | Vue 3, Vite |
 | Editor | CodeMirror 6 (syntax highlighting + autocomplete) |
 | Rendering | Pure SVG (no diagram libraries) |
-| Node CLI | Node.js |
-| Python CLI | Python 3 |
+| CLI | Single binary via bun (`bun build --compile`); PNG via `@resvg/resvg-wasm` |
 
 ## Token Consumption Disclosure
 
@@ -294,7 +301,7 @@ This project was built with AI coding assistants. Transparency matters.
 | Estimated tokens | ~5M tokens over 2 days |
 | Plan | Claude Max |
 
-The CLIs (Node.js, Python, Go, Rust) were developed and debugged using AI pair programming. The Go and Rust implementations were abandoned mid-development due to hitting daily token limits on the Claude Max plan. The Node.js and Python CLIs shipped.
+Several CLI ports (Node.js, Python, Go, Rust) were explored with AI pair programming. They were later consolidated into a single TypeScript engine shared by the web app and one CLI binary — one codebase to maintain instead of many.
 
 ## License
 

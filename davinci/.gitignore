@@ -40,9 +40,6 @@ Thumbs.db
 *.swp
 *~
 
-# Rust
-target/
-
 # Python
 __pycache__/
 *.pyc
