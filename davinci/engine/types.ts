@@ -243,7 +243,7 @@ export interface ParseResult {
   activeStyle?: ActiveStyle;
   activeStyles?: Map<string, ActiveStyle>;
   participantLayers?: Map<string, string>;
-  layerStyles?: Record<string, import('./index').LayerStyle>;
+  layerStyles?: Record<string, LayerStyle>;
   themeName?: string;
   participantStyle?: { fill?: string; border?: { color?: string; width?: number; dash?: string } };
   messageStyle?: { color?: string; width?: number; dash?: string };

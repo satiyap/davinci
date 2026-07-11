@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ParseError } from '../types';
+import type { ParseError } from '@davinci/engine';
 
 defineProps<{
   errors: ParseError[];

@@ -1,0 +1,14 @@
+{
+  "name": "@davinci/engine",
+  "version": "1.0.0",
+  "description": "Davinci sequence-diagram engine — DSL parser, layout, and SVG renderer. Zero runtime dependencies; runs in the browser and on the CLI.",
+  "type": "module",
+  "types": "./index.ts",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "files": [
+    "*.ts"
+  ],
+  "license": "MIT"
+}

@@ -1,4 +1,4 @@
-import type { ParseResult, LayoutConfig, ActiveActivation, Message, Theme } from '../types';
+import type { ParseResult, LayoutConfig, ActiveActivation, Message, Theme } from './types';
 import { calculateLayout, defaultLayoutConfig } from './layout';
 import { getTheme } from './themes';
 import {
@@ -219,7 +219,7 @@ export function render(
   });
 
   // Track fragments for proper sizing
-  const fragmentStack: { startY: number; type: string; label: string; index: number; style?: import('../types').ElementStyle; minX: number; maxX: number; dividers: { y: number; label: string }[] }[] = [];
+  const fragmentStack: { startY: number; type: string; label: string; index: number; style?: import('./types').ElementStyle; minX: number; maxX: number; dividers: { y: number; label: string }[] }[] = [];
   const fragmentRenders: string[] = [];
 
   /** Expand fragment bounds to include an x-range */
@@ -388,11 +388,11 @@ export function render(
       }
 
       case 'delay':
-        svg += renderDelay(config.padding, pos.y, layout.width - config.padding * 2, pos.height, theme, (element as import('../types').Delay).text);
+        svg += renderDelay(config.padding, pos.y, layout.width - config.padding * 2, pos.height, theme, (element as import('./types').Delay).text);
         break;
 
       case 'autonumber': {
-        const an = element as import('../types').Autonumber;
+        const an = element as import('./types').Autonumber;
         if (an.resume) {
           autonumberEnabled = true;
           autonumberCurrent = autonumberLast + autonumberIncrement;
@@ -480,7 +480,7 @@ export function render(
   let legendSvg = '';
   let legendHeight = 0;
   if (parseResult.participantLayers?.size) {
-    const usedLayers = new Map<string, import('../types').LayerStyle>();
+    const usedLayers = new Map<string, import('./types').LayerStyle>();
     for (const layerName of parseResult.participantLayers.values()) {
       const ls = mergedLayers[layerName];
       if (ls && !usedLayers.has(layerName)) usedLayers.set(layerName, ls);

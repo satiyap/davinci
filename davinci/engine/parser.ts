@@ -30,7 +30,7 @@ import type {
   FrameEnd,
   BottomParticipants,
   ElementStyle,
-} from '../types';
+} from './types';
 
 // Regex patterns for parsing
 const PATTERNS = {
@@ -159,15 +159,15 @@ export function parse(input: string): ParseResult {
   let title: string | undefined;
   const participantOrder: string[] = [];
   let hasBottomParticipants = false;
-  let participantSpacing: import('../types').ParseResult['participantSpacing'];
-  let lifelineStyle: import('../types').LifelineStyle | undefined;
-  const lifelineStyles = new Map<string, import('../types').LifelineStyle>();
-  let activeStyle: import('../types').ActiveStyle | undefined;
-  const activeStyles = new Map<string, import('../types').ActiveStyle>();
+  let participantSpacing: import('./types').ParseResult['participantSpacing'];
+  let lifelineStyle: import('./types').LifelineStyle | undefined;
+  const lifelineStyles = new Map<string, import('./types').LifelineStyle>();
+  let activeStyle: import('./types').ActiveStyle | undefined;
+  const activeStyles = new Map<string, import('./types').ActiveStyle>();
   let participantLayers: Map<string, string> | undefined;
-  let layerStyles: Record<string, import('../types').LayerStyle> | undefined;
-  let participantStyle: import('../types').ParseResult['participantStyle'];
-  let messageStyle: import('../types').ParseResult['messageStyle'];
+  let layerStyles: Record<string, import('./types').LayerStyle> | undefined;
+  let participantStyle: import('./types').ParseResult['participantStyle'];
+  let messageStyle: import('./types').ParseResult['messageStyle'];
   let themeName: string | undefined;
 
   // Multiline note tracking
@@ -275,7 +275,7 @@ export function parse(input: string): ParseResult {
     match = line.match(/^\s*activecolor\s+(?:([A-Za-z_]\w*)\s+)?(.*?)\s*$/i);
     if (match) {
       const parts = (match[2] ?? '').split(/\s+/);
-      const style: import('../types').ActiveStyle = {};
+      const style: import('./types').ActiveStyle = {};
       if (parts[0]) { const c = resolveColor(parts[0]); if (c) style.fill = c; }
       if (parts[1]) style.border = parseStyleTokens(parts[1]);
       if (match[1]) {
@@ -442,7 +442,7 @@ export function parse(input: string): ParseResult {
       // Tokens: [#fill] [#borderColor;width;dash] [Name...]
       const tokens = raw.split(/\s+/);
       let fill: string | undefined;
-      let border: import('../types').LifelineStyle | undefined;
+      let border: import('./types').LifelineStyle | undefined;
       const labelParts: string[] = [];
       for (const tok of tokens) {
         if (tok.startsWith('#') || tok.startsWith(';')) {

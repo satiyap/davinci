@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { helpSections } from '../examples/help';
-import { parse } from '../parser/parser';
-import { render } from '../renderer/svg';
+import { parse, render } from '@davinci/engine';
 
 const emit = defineEmits<{
   (e: 'close'): void;

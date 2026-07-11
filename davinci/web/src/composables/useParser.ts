@@ -1,6 +1,5 @@
 import { ref, computed, watch } from 'vue';
-import type { ParseResult } from '../types';
-import { parse } from '../parser/parser';
+import { parse, type ParseResult } from '@davinci/engine';
 
 export function useParser(initialCode: string = '') {
   const code = ref(initialCode);

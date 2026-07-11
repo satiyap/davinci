@@ -1,4 +1,4 @@
-import type { Theme, ElementStyle } from '../types';
+import type { Theme, ElementStyle } from './types';
 
 export function escapeXml(text: string): string {
   return text
@@ -224,7 +224,7 @@ export function renderParticipantBox(
   }
 }
 
-export function renderLifeline(x: number, startY: number, endY: number, theme: Theme, ls?: import('../types').LifelineStyle): string {
+export function renderLifeline(x: number, startY: number, endY: number, theme: Theme, ls?: import('./types').LifelineStyle): string {
   const color = ls?.color ?? theme.lifelineStroke;
   const width = ls?.width ?? 1;
   const dashMap: Record<string, string> = { dashed: '6,4', dotted: '2,3' };
@@ -353,7 +353,7 @@ export function renderNote(
 }
 
 export function renderActivation(
-  x: number, startY: number, endY: number, width: number, theme: Theme, depth: number = 0, style?: import('../types').ActiveStyle
+  x: number, startY: number, endY: number, width: number, theme: Theme, depth: number = 0, style?: import('./types').ActiveStyle
 ): string {
   const offsetX = x - width / 2 + depth * 3;
   const height = Math.max(endY - startY, 10);
@@ -499,7 +499,7 @@ export function renderBoxRegion(
 }
 
 export function renderGroupRegion(
-  x: number, y: number, width: number, height: number, label: string, color: string | undefined, theme: Theme, border?: import('../types').LifelineStyle
+  x: number, y: number, width: number, height: number, label: string, color: string | undefined, theme: Theme, border?: import('./types').LifelineStyle
 ): string {
   const fill = color || theme.fragmentFill;
   const strokeColor = border?.color ?? theme.fragmentStroke;
