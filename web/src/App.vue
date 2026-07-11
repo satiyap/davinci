@@ -6,6 +6,7 @@ import Toolbar from './components/Toolbar.vue';
 import ErrorPanel from './components/ErrorPanel.vue';
 import HelpPanel from './components/HelpPanel.vue';
 import { parseDiagram, renderDiagram, type Diagnostic } from '@davinci/engine';
+import { setDirection, setSpacing, setQuality, type SpacingPreset } from './composables/useDirectives';
 import { useStorage } from './composables/useStorage';
 import { useUrlShare } from './composables/useUrlShare';
 import { useExport } from './composables/useExport';
@@ -50,6 +51,12 @@ const svg = computed(() => {
 });
 
 const errors = computed<Diagnostic[]>(() => parseResult.value?.diagnostics ?? []);
+const diagramType = computed(() => parseResult.value?.kind ?? 'sequence');
+
+// Arrange menu: every control edits the DSL text (single source of truth).
+const handleSetDirection = (dir: 'TB' | 'LR') => { code.value = setDirection(code.value, dir); };
+const handleSetSpacing = (preset: SpacingPreset) => { code.value = setSpacing(code.value, preset); };
+const handleSetQuality = (quality: 'fast' | 'tidy') => { code.value = setQuality(code.value, quality); };
 
 // Save to localStorage on code change (debounced)
 let saveTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -117,10 +124,14 @@ const handleLineClick = (line: number) => {
   <div class="app">
     <Toolbar
       :zoom="zoom"
+      :diagram-type="diagramType"
       @update:zoom="zoom = $event"
       @export-svg="handleExportSvg"
       @export-png="handleExportPng"
       @show-help="showHelp = true"
+      @set-direction="handleSetDirection"
+      @set-spacing="handleSetSpacing"
+      @set-quality="handleSetQuality"
     />
 
     <div ref="containerRef" class="main-container">

@@ -44,7 +44,7 @@ import { detectBackEdges, longestPathRanks, sameRankGroups } from './dag';
 
 const DEFAULT_OPTS: ArrangeOptions = {
   direction: 'TB',
-  quality: 'fast',
+  quality: 'tidy',
   rankGap: 44,
   nodeGap: 36,
 };
@@ -113,11 +113,13 @@ function sortByBary(
   });
 }
 
-export function arrange(
+function arrangeCore(
   items: ArrangeItem[],
   edges: ArrangeEdge[],
   constraints: ArrangeConstraints,
   optsIn: Partial<ArrangeOptions> = {},
+  sweeps: number,
+  doTranspose: boolean,
 ): ArrangeResult {
   const opts: ArrangeOptions = { ...DEFAULT_OPTS, ...optsIn };
   // For direction LR, internally swap each item's w/h so the TB pipeline
@@ -202,30 +204,74 @@ export function arrange(
     }
   }
 
-  // 3. Within-rank ordering: two barycenter sweeps (down then up).
+  // 3. Within-rank ordering: alternating down/up barycenter sweeps, each
+  // optionally followed by an adjacent-pair transpose pass that swaps when it
+  // reduces crossings. The fast tier = 2 sweeps, no transpose; the tidy tier =
+  // up to `sweeps` sweeps with transpose, keeping the best-scoring ordering.
   const posInRank = (r: number, id: string) => ranks[r]!.indexOf(id);
   const setRank = (r: number, ids: string[]) => { ranks[r] = enforceOrder(ids, constraints.order); };
 
-  // Down sweep: order by mean predecessor position.
-  for (let r = 1; r <= maxRank; r++) {
-    const cur = ranks[r]!;
-    const positions = new Map<string, number>();
-    for (const id of cur) {
-      const p = preds.get(id) ?? [];
-      positions.set(id, baryOf(p, new Map(p.map((x) => [x, posInRank(r - 1, x)]))));
+  let bestOrder = ranks.map((r) => [...r]);
+  let bestCrossings = countCrossings(ranks, succs, rank);
+  let sweepsWithoutImprovement = 0;
+
+  for (let sweep = 0; sweep < sweeps; sweep++) {
+    const down = sweep % 2 === 0;
+    if (down) {
+      for (let r = 1; r <= maxRank; r++) {
+        const cur = ranks[r]!;
+        const positions = new Map<string, number>();
+        for (const id of cur) {
+          const p = preds.get(id) ?? [];
+          positions.set(id, baryOf(p, new Map(p.map((x) => [x, posInRank(r - 1, x)]))));
+        }
+        setRank(r, sortByBary(cur, positions));
+      }
+    } else {
+      for (let r = maxRank - 1; r >= 0; r--) {
+        const cur = ranks[r]!;
+        const positions = new Map<string, number>();
+        for (const id of cur) {
+          const su = succs.get(id) ?? [];
+          positions.set(id, baryOf(su, new Map(su.map((x) => [x, posInRank(r + 1, x)]))));
+        }
+        setRank(r, sortByBary(cur, positions));
+      }
     }
-    setRank(r, sortByBary(cur, positions));
-  }
-  // Up sweep: order by mean successor position.
-  for (let r = maxRank - 1; r >= 0; r--) {
-    const cur = ranks[r]!;
-    const positions = new Map<string, number>();
-    for (const id of cur) {
-      const s = succs.get(id) ?? [];
-      positions.set(id, baryOf(s, new Map(s.map((x) => [x, posInRank(r + 1, x)]))));
+
+    if (doTranspose) {
+      // Adjacent-pair transpose: swap neighboring ids within each rank while it
+      // reduces the total crossing count. Bounded iterations for determinism.
+      for (let iter = 0; iter < 4; iter++) {
+        let improved = false;
+        for (let r = 0; r <= maxRank; r++) {
+          const cur = ranks[r]!;
+          for (let i = 0; i < cur.length - 1; i++) {
+            const before = countCrossings(ranks, succs, rank);
+            const swapped = [...cur];
+            [swapped[i], swapped[i + 1]] = [swapped[i + 1]!, swapped[i]!];
+            ranks[r] = enforceOrder(swapped, constraints.order);
+            const after = countCrossings(ranks, succs, rank);
+            if (after < before) { improved = true; }
+            else { ranks[r] = enforceOrder(cur, constraints.order); }
+          }
+        }
+        if (!improved) break;
+      }
     }
-    setRank(r, sortByBary(cur, positions));
+
+    const crossings = countCrossings(ranks, succs, rank);
+    if (crossings < bestCrossings) {
+      bestCrossings = crossings;
+      bestOrder = ranks.map((r) => [...r]);
+      sweepsWithoutImprovement = 0;
+    } else {
+      sweepsWithoutImprovement++;
+    }
+    if (sweepsWithoutImprovement >= 2) break; // early stop
   }
+  // Restore the best-scoring ordering.
+  for (let r = 0; r <= maxRank; r++) ranks[r] = enforceOrder(bestOrder[r] ?? [], constraints.order);
 
   // 4. Coordinates (TB): rank y + per-rank greedy x, then parent-centering.
   const rankHeight = (r: number) => {
@@ -377,6 +423,25 @@ export function arrange(
       area: [Math.max(0, maxX), Math.max(0, maxY)] as [number, number],
     },
   };
+}
+
+/**
+ * Auto-arrange entry point. Dispatches to the fast or tidy tier based on
+ * `opts.quality` (default `tidy` since Phase 5). The fast tier stays maintained
+ * as the DV4004 fallback and the `arrange quality fast` per-diagram override.
+ */
+export function arrange(
+  items: ArrangeItem[],
+  edges: ArrangeEdge[],
+  constraints: ArrangeConstraints,
+  optsIn: Partial<ArrangeOptions> = {},
+): ArrangeResult {
+  const opts: ArrangeOptions = { ...DEFAULT_OPTS, ...optsIn };
+  const TIDY_ITEM_CAP = 500; // over this, fall back to fast (DV4004 equivalent)
+  if (opts.quality === 'tidy' && items.length <= TIDY_ITEM_CAP) {
+    return arrangeCore(items, edges, constraints, opts, 8, true);
+  }
+  return arrangeCore(items, edges, constraints, opts, 2, false);
 }
 
 /** Count crossings per adjacent rank pair (O(k²), fine at diagram scale). */

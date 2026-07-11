@@ -177,7 +177,7 @@ export function layoutArchitecture(model: ArchitectureModel): ArchitectureLayout
     }
     const opts: Partial<ArrangeOptions> = {
       direction,
-      quality: hints.quality ?? 'fast',
+      quality: hints.quality ?? 'tidy',
       rankGap: hints.rankGap ?? 50,
       nodeGap: hints.nodeGap ?? 40,
     };

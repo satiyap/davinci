@@ -228,8 +228,9 @@ async function main(): Promise<void> {
   if (args.length === 0 || args[0] === '-h' || args[0] === '--help') { usage(); return; }
   if (args[0] === '-v' || args[0] === '--version') { console.log(VERSION); return; }
 
-  const sub = SUBCOMMANDS.has(args[0]!) ? args[0]! : 'render';
-  const rest = sub === 'render' ? args : args.slice(1);
+  const explicit = SUBCOMMANDS.has(args[0]!);
+  const sub = explicit ? args[0]! : 'render';
+  const rest = explicit ? args.slice(1) : args;
 
   switch (sub) {
     case 'render': return await cmdRender(rest);

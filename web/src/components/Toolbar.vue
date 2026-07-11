@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { ref } from 'vue';
+
 const props = defineProps<{
   zoom: number;
+  diagramType?: 'sequence' | 'workflow' | 'architecture';
 }>();
 
 const emit = defineEmits<{
@@ -8,11 +11,18 @@ const emit = defineEmits<{
   (e: 'export-png'): void;
   (e: 'update:zoom', value: number): void;
   (e: 'show-help'): void;
+  (e: 'set-direction', dir: 'TB' | 'LR'): void;
+  (e: 'set-spacing', preset: 'compact' | 'normal' | 'roomy'): void;
+  (e: 'set-quality', quality: 'fast' | 'tidy'): void;
 }>();
 
 const zoomIn = () => emit('update:zoom', Math.min(props.zoom + 0.25, 3));
 const zoomOut = () => emit('update:zoom', Math.max(props.zoom - 0.25, 0.25));
 const resetZoom = () => emit('update:zoom', 1);
+
+const arrangeOpen = ref(false);
+const toggleArrange = () => { arrangeOpen.value = !arrangeOpen.value; };
+const closeArrange = () => { arrangeOpen.value = false; };
 </script>
 
 <template>
@@ -28,6 +38,38 @@ const resetZoom = () => emit('update:zoom', 1);
     </div>
 
     <div class="toolbar-right">
+      <div v-if="diagramType && diagramType !== 'sequence'" class="arrange-wrap">
+        <button class="tb" @click="toggleArrange" title="Arrange (edits the DSL text)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          Arrange
+          <span class="caret">▾</span>
+        </button>
+        <div v-if="arrangeOpen" class="arrange-menu" @mouseleave="closeArrange">
+          <div class="menu-group">
+            <div class="menu-label">Direction</div>
+            <div class="menu-row">
+              <button class="mb" @click="emit('set-direction', 'TB'); closeArrange()">Top → Bottom</button>
+              <button class="mb" @click="emit('set-direction', 'LR'); closeArrange()">Left → Right</button>
+            </div>
+          </div>
+          <div class="menu-group">
+            <div class="menu-label">Spacing</div>
+            <div class="menu-row">
+              <button class="mb" @click="emit('set-spacing', 'compact'); closeArrange()">Compact</button>
+              <button class="mb" @click="emit('set-spacing', 'normal'); closeArrange()">Normal</button>
+              <button class="mb" @click="emit('set-spacing', 'roomy'); closeArrange()">Roomy</button>
+            </div>
+          </div>
+          <div class="menu-group">
+            <div class="menu-label">Quality</div>
+            <div class="menu-row">
+              <button class="mb" @click="emit('set-quality', 'tidy'); closeArrange()">Tidy</button>
+              <button class="mb" @click="emit('set-quality', 'fast'); closeArrange()">Fast</button>
+            </div>
+          </div>
+          <div class="menu-note">Each control edits the DSL text.</div>
+        </div>
+      </div>
       <button class="tb" @click="$emit('export-svg')" title="Download SVG">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         SVG
@@ -116,4 +158,55 @@ const resetZoom = () => emit('update:zoom', 1);
 }
 
 .caret { font-size: 10px; opacity: 0.5; }
+
+.arrange-wrap { position: relative; }
+
+.arrange-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 4px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  padding: 10px;
+  z-index: 100;
+  min-width: 220px;
+}
+
+.menu-group { margin-bottom: 10px; }
+.menu-group:last-of-type { margin-bottom: 4px; }
+
+.menu-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #6b7280;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 5px;
+}
+
+.menu-row { display: flex; gap: 5px; }
+
+.mb {
+  flex: 1;
+  padding: 5px 8px;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: #fff;
+  color: #374151;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mb:hover { background: #f3f4f6; border-color: #d1d5db; }
+
+.menu-note {
+  font-size: 11px;
+  color: #9ca3af;
+  font-style: italic;
+  margin-top: 6px;
+}
 </style>

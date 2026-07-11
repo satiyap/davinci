@@ -93,7 +93,7 @@ export function layoutWorkflow(model: WorkflowModel): WorkflowLayout {
   };
   const opts: Partial<ArrangeOptions> = {
     direction,
-    quality: hints.quality ?? 'fast',
+    quality: hints.quality ?? 'tidy',
     rankGap: hints.rankGap ?? 44,
     nodeGap: hints.nodeGap ?? 36,
   };
