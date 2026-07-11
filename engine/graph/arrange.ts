@@ -178,6 +178,43 @@ function arrangeCore(
 
   const repRank = longestPathRanks(repItems, repForward, pseudo);
 
+  // H3 — source tightening. Longest-path ranking pins every source at rank 0,
+  // so a pure-source node whose only target sits many ranks to the right gets
+  // dragged to the far edge, producing canvas-width edges (e.g. Media
+  // Processing feeding Media Store). One fixed-point pass pulls each source
+  // rightward to just before its nearest successor: rank(src) = min(rank(succ))
+  // - 1. This is the cheap subset of dot's network-simplex tightening; full
+  // slack minimization for interior nodes stays Phase 5+.
+  {
+    const repSuccs = new Map<string, string[]>();
+    const repInDeg = new Map<string, number>();
+    for (const it of repItems) { repSuccs.set(it.id, []); repInDeg.set(it.id, 0); }
+    const addRep = (from: string, to: string) => {
+      if (!repSuccs.has(from) || !repInDeg.has(to)) return;
+      repSuccs.get(from)!.push(to);
+      repInDeg.set(to, (repInDeg.get(to) ?? 0) + 1);
+    };
+    for (const e of repForward) addRep(e.from, e.to);
+    for (const [a, b] of pseudo) addRep(a, b);
+
+    // Iterate to a fixed point (a pulled source can expose a new one). Bounded
+    // by rank count for determinism/termination.
+    const maxIters = repItems.length + 1;
+    for (let iter = 0; iter < maxIters; iter++) {
+      let moved = false;
+      for (const it of repItems) {
+        if ((repInDeg.get(it.id) ?? 0) !== 0) continue; // sources only
+        const succs = repSuccs.get(it.id) ?? [];
+        if (succs.length === 0) continue; // isolated: leave at its rank
+        let minSucc = Infinity;
+        for (const s of succs) minSucc = Math.min(minSucc, repRank.get(s) ?? 0);
+        const target = minSucc - 1;
+        if (target > (repRank.get(it.id) ?? 0)) { repRank.set(it.id, target); moved = true; }
+      }
+      if (!moved) break;
+    }
+  }
+
   // Assign each member the group's (representative's) rank.
   const rank = new Map<string, number>();
   for (const it of layItems) {

@@ -22,31 +22,40 @@ export function edgeKey(e: EdgeKeyable): string {
 }
 
 /**
- * Classify edges as forward or back via iterative DFS from the given roots.
+ * Classify edges as forward or back via iterative DFS in declaration order.
  *
- * Roots default to all source nodes (in-degree 0 over the edge set); if there
- * are none, the first declared item is used. Returns the set of back-edge keys
- * and the forward-edge list (edges with back edges removed).
+ * DFS roots are **all items in declaration order** (H2) — not the in-degree-0
+ * sources. Declaration order is the author's mental "story order", so DFS
+ * enters a cycle at the earliest-declared participant and breaks the edge that
+ * loops back to it. Picking in-degree-0 sources as roots could enter a cycle
+ * from an unrelated branch and mark the wrong edge as back, rotating the whole
+ * diagram (e.g. a normal `CDN -> Viewer` response flipping Core left of the
+ * clients that call it). Neighbours are visited in declaration order too.
+ *
+ * Returns the set of back-edge keys and the forward-edge list (back edges
+ * removed).
+ *
+ * Future refinement (only if a repro still flips): when a cycle offers a
+ * choice, prefer breaking edges whose target kind is `person`/`actor`. Not
+ * built now — declaration-order roots resolve every known case.
  */
 export function detectBackEdges(
   items: ArrangeItem[],
   edges: ArrangeEdge[],
 ): { back: Set<string>; forward: ArrangeEdge[]; roots: string[] } {
   const ids = new Set(items.map((it) => it.id));
-  const inDeg = new Map<string, number>();
   const adj = new Map<string, string[]>();
   for (const id of ids) {
-    inDeg.set(id, 0);
     adj.set(id, []);
   }
   for (const e of edges) {
     if (!ids.has(e.from) || !ids.has(e.to)) continue;
-    inDeg.set(e.to, (inDeg.get(e.to) ?? 0) + 1);
     adj.get(e.from)!.push(e.to);
   }
 
-  let roots = items.filter((it) => (inDeg.get(it.id) ?? 0) === 0).map((it) => it.id);
-  if (roots.length === 0 && items.length > 0) roots = [items[0]!.id];
+  // Roots = every item, visited in declaration order (in-degree is no longer
+  // used for root selection; see the doc comment above).
+  const roots = items.map((it) => it.id);
 
   const back = new Set<string>();
   const forward: ArrangeEdge[] = [];
@@ -83,8 +92,8 @@ export function detectBackEdges(
   };
 
   for (const r of roots) visit(r);
-  // Visit any nodes unreachable from roots (disconnected components) in
-  // declaration order so their cycles are still detected.
+  // All items are roots already; this second pass is a no-op kept for safety if
+  // roots is ever narrowed again.
   for (const it of items) if (color.get(it.id) === WHITE) visit(it.id);
 
   for (const e of edges) {
