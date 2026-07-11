@@ -10,7 +10,7 @@ import type { ArrangeConstraints, ArrangeOptions, ArrangeResult } from '../graph
 import { arrange } from '../graph/arrange';
 import { maxLineWidth } from '../core/text';
 import {
-  routeEdge, collapseRoute, labelHaloWidth, round, clearLabelAnchor,
+  routeEdge, collapseRoute, labelHaloWidth, round, clearLabelAnchor, decollideLabels,
   JETTY, ALIGN_TOL, type Pt, type Port, type Side, type RouteCtx,
 } from '../graph/route';
 
@@ -147,6 +147,9 @@ export function layoutWorkflow(model: WorkflowModel): WorkflowLayout {
       r.labelY = anchor.y - 6;
     }
   }
+
+  // P5b — global label de-collision: nudge overlapping labels apart.
+  decollideLabels(edgeRoutes);
 
   // 7. Lanes: background bands covering each lane's nodes.
   const laneBands: LaneBand[] = [];

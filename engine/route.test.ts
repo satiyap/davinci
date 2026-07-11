@@ -356,6 +356,31 @@ Wide -> Target: connect`;
     expect(last).toBeGreaterThanOrEqual(12);
   });
 
+  // ─── P5: label separation ────────────────────────────────────────────────
+
+  for (const { name, path } of [...diagramFiles()]) {
+    test(`${name}: P5 — no two labels with different text overlap`, () => {
+      const svg = renderDiagram(parseDiagram(readFileSync(path, 'utf-8')));
+      // Extract label positions from halo text (stroke-width="3.5").
+      const re = /<text x="([\d.]+)" y="([\d.]+)"[^>]*stroke-width="3\.5"[^>]*>([^<]+)<\/text>/g;
+      const labels: { x: number; y: number; text: string }[] = [];
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(svg)) !== null) {
+        labels.push({ x: +m[1]!, y: +m[2]!, text: m[3]! });
+      }
+      for (let i = 0; i < labels.length; i++) {
+        for (let j = i + 1; j < labels.length; j++) {
+          const a = labels[i]!, b = labels[j]!;
+          const dx = Math.abs(a.x - b.x);
+          const dy = Math.abs(a.y - b.y);
+          // Labels overlap if both x and y are within the label bounding box.
+          // Use 45px (approx labelW for typical 11px labels) + 4px padding.
+          expect(dx >= 50 || dy >= 16).toBe(true);
+        }
+      }
+    });
+  }
+
   test('sequence goldens remain byte-identical (not affected by P1-P3)', () => {
     const seqFiles = ['auth', 'basic', 'notes', 'error-handling', 'microservices', 'websocket', 'ssl-handshake'];
     for (const f of seqFiles) {

@@ -343,6 +343,135 @@ export function clearLabelAnchor(
   return mid; // fallback to midpoint
 }
 
+// ─── Label de-collision (P5b) ───────────────────────────────────────────────
+
+/** A labeled edge route with a placeable label anchor. */
+export interface LabelRoute {
+  edge: { from: string; to: string; label?: string };
+  points: Pt[];
+  labelX: number;
+  labelY: number;
+  labelW: number;
+}
+
+/**
+ * Global label de-collision pass (P5b). After all routing and label placement
+ * is done, check every pair of labeled edges for overlap and nudge colliding
+ * labels apart. For each collision:
+ *  1. Try to shift each label along its own segment to a clear interval.
+ *  2. If that fails, nudge the label perpendicular to the segment.
+ * Deterministic: sort colliding pairs by (min(labelY), min(labelX), edgeFrom).
+ * Max 3 passes.
+ */
+export function decollideLabels(routes: LabelRoute[]): void {
+  const labeled = routes.filter((r) => r.edge.label && r.labelW > 0);
+  if (labeled.length < 2) return;
+
+  for (let pass = 0; pass < 3; pass++) {
+    // Find all colliding pairs.
+    const pairs: [number, number][] = [];
+    for (let i = 0; i < labeled.length; i++) {
+      for (let j = i + 1; j < labeled.length; j++) {
+        if (labelsCollide(labeled[i]!, labeled[j]!)) {
+          pairs.push([i, j]);
+        }
+      }
+    }
+    if (pairs.length === 0) break;
+
+    // Sort deterministically.
+    pairs.sort(([a, b], [c, d]) => {
+      const ay = Math.min(labeled[a]!.labelY, labeled[b]!.labelY);
+      const cy = Math.min(labeled[c]!.labelY, labeled[d]!.labelY);
+      if (Math.abs(ay - cy) > 0.5) return ay - cy;
+      const ax = Math.min(labeled[a]!.labelX, labeled[b]!.labelX);
+      const cx = Math.min(labeled[c]!.labelX, labeled[d]!.labelX);
+      if (Math.abs(ax - cx) > 0.5) return ax - cx;
+      return labeled[a]!.edge.from.localeCompare(labeled[c]!.edge.from);
+    });
+
+    // Resolve the first colliding pair.
+    const [i, j] = pairs[0]!;
+    resolveCollision(labeled[i]!, labeled[j]!);
+  }
+}
+
+/** Do two labels overlap? Label is centered at (labelX, labelY-6..labelY+4),
+ *  roughly labelW x 16px. */
+function labelsCollide(a: LabelRoute, b: LabelRoute): boolean {
+  const minDX = (a.labelW + b.labelW) / 2 + 4;
+  const minDY = 16;
+  const dx = Math.abs(a.labelX - b.labelX);
+  const dy = Math.abs(a.labelY - b.labelY);
+  return dx < minDX && dy < minDY;
+}
+
+/** Resolve a collision between two labels by shifting them apart. */
+function resolveCollision(a: LabelRoute, b: LabelRoute): void {
+  // Try shifting along the segment first (reuse clearLabelAnchor logic).
+  const aShifted = shiftLabelAlongSegment(a, b);
+  const bShifted = shiftLabelAlongSegment(b, a);
+  if (aShifted || bShifted) return;
+
+  // If along-segment shift didn't work, nudge perpendicular to the segment.
+  // Determine which axis to separate on (the one with the smaller gap).
+  const dx = Math.abs(a.labelX - b.labelX);
+  const dy = Math.abs(a.labelY - b.labelY);
+  if (dx <= dy) {
+    // Separate horizontally: push a left, b right (or vice versa).
+    const minW = Math.min(a.labelW, b.labelW);
+    const gap = minW / 2 + 6;
+    if (a.labelX <= b.labelX) {
+      a.labelX -= gap;
+      b.labelX += gap;
+    } else {
+      a.labelX += gap;
+      b.labelX -= gap;
+    }
+  } else {
+    // Separate vertically.
+    const gap = 12;
+    if (a.labelY <= b.labelY) {
+      a.labelY -= gap;
+      b.labelY += gap;
+    } else {
+      a.labelY += gap;
+      b.labelY -= gap;
+    }
+  }
+}
+
+/** Try to shift label `a` along its own segment away from label `b`. Returns
+ *  true if the shift resolved the collision. */
+function shiftLabelAlongSegment(a: LabelRoute, b: LabelRoute): boolean {
+  const points = a.points;
+  if (points.length < 2) return false;
+  // Find the longest segment of a.
+  let bestI = 0, bestLen = -1;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p = points[i]!, q = points[i + 1]!;
+    const len = Math.abs(q.x - p.x) + Math.abs(q.y - p.y);
+    if (len > bestLen) { bestLen = len; bestI = i; }
+  }
+  const p0 = points[bestI]!, p1 = points[bestI + 1]!;
+  const segLen = Math.abs(p1.x - p0.x) + Math.abs(p1.y - p0.y);
+  if (segLen < a.labelW + 8) return false; // segment too short to shift
+  // Try shifting to 25% and 75% positions.
+  const candidates = [0.25, 0.75, 0.15, 0.85, 0.35, 0.65];
+  for (const t of candidates) {
+    const newX = p0.x + (p1.x - p0.x) * t;
+    const newY = p0.y + (p1.y - p0.y) * t - 6;
+    // Check if this position no longer collides with b.
+    const oldX = a.labelX, oldY = a.labelY;
+    a.labelX = newX;
+    a.labelY = newY;
+    if (!labelsCollide(a, b)) return true;
+    a.labelX = oldX;
+    a.labelY = oldY;
+  }
+  return false;
+}
+
 // ─── Polyline SVG output ────────────────────────────────────────────────────
 
 /** Build an SVG path `d` string from a polyline of points. */

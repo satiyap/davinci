@@ -19,7 +19,7 @@ import { getTheme } from '../themes';
 import { maxLineWidth } from '../core/text';
 import {
   buildPath, round, labelHaloWidth, routeEdge,
-  hClear, vClear, segIntersectsBox, obstacleInflate, isVertSide, NUDGE_PITCH, JETTY, CORNER_KEEPOUT, clearLabelAnchor,
+  hClear, vClear, segIntersectsBox, obstacleInflate, isVertSide, NUDGE_PITCH, JETTY, CORNER_KEEPOUT, clearLabelAnchor, decollideLabels,
   type Pt, type Port, type Side, type RouteCtx,
 } from '../graph/route';
 
@@ -622,6 +622,10 @@ function routeArchEdges(edges: ArchEdge[], nodeRects: Map<string, ArchNodeRect>,
     r.labelX = anchor.x;
     r.labelY = anchor.y - 6;
   }
+
+  // P5b — global label de-collision: nudge overlapping labels apart.
+  decollideLabels(routes);
+
   return routes;
 }
 
