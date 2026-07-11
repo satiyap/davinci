@@ -160,7 +160,7 @@ export function planEdges(
   zones: ZoneRect[],
   ctx: PlanCtx,
 ): PlanResult {
-  const DBG = typeof process !== 'undefined' && !!process.env?.CH_DEBUG;
+  const DBG = typeof globalThis !== 'undefined' && !!(globalThis as Record<string, unknown>).CH_DEBUG;
   const LR = ctx.direction === 'LR';
 
   // Axis accessors: main = flow axis, cross = the other one.
@@ -170,6 +170,11 @@ export function planEdges(
   const cHi = (r: Rect) => (LR ? r.y + r.h : r.x + r.w);
   const setMLo = (r: Rect, v: number) => { if (LR) r.x = v; else r.y = v; };
   const setMHi = (r: Rect, v: number) => { if (LR) r.w = v - r.x; else r.h = v - r.y; };
+  const setCLo = (r: Rect, v: number) => { if (LR) r.y = v; else r.x = v; };
+  const setCHi = (r: Rect, v: number) => { if (LR) r.h = v - r.y; else r.w = v - r.x; };
+  // Zone padding on the cross axis (LR: 30px label strip on top, 16 bottom).
+  const zonePadCLo = LR ? 30 : 16;
+  const zonePadCHi = 16;
   const mkPt = (main: number, cross: number): Pt => (LR ? { x: main, y: cross } : { x: cross, y: main });
   const ptMain = (p: Pt) => (LR ? p.x : p.y);
   const ptCross = (p: Pt) => (LR ? p.y : p.x);
@@ -300,16 +305,19 @@ export function planEdges(
     return { bands: out, idx };
   };
 
-  /** Largest border-free subinterval of [lo,hi] given forbidden line coords. */
+  /** Largest border-free subinterval of [lo,hi] given forbidden line coords.
+   *  The keep-out uses a half-pixel epsilon so rounded output never lands at
+   *  exactly BORDER_KEEPOUT distance. */
   const borderFreeWindow = (lo: number, hi: number, lines: number[]): [number, number] => {
-    const cuts = lines.filter((l) => l > lo - BORDER_KEEPOUT && l < hi + BORDER_KEEPOUT).sort((a, b) => a - b);
+    const K = BORDER_KEEPOUT + 0.5;
+    const cuts = lines.filter((l) => l > lo - K && l < hi + K).sort((a, b) => a - b);
     if (cuts.length === 0) return [lo, hi];
     let bestLo = lo, bestHi = lo;
     let cur = lo;
     for (const l of cuts) {
-      const end = Math.min(hi, l - BORDER_KEEPOUT);
+      const end = Math.min(hi, l - K);
       if (end - cur > bestHi - bestLo) { bestLo = cur; bestHi = end; }
-      cur = Math.max(cur, l + BORDER_KEEPOUT);
+      cur = Math.max(cur, l + K);
     }
     if (hi - cur > bestHi - bestLo) { bestLo = cur; bestHi = hi; }
     return [bestLo, bestHi];
@@ -374,8 +382,14 @@ export function planEdges(
   const carrierEst = (c: Carrier): number => {
     if (c.outer === 'lo') return c.hi - 40;
     if (c.outer === 'hi') return c.lo + 40;
-    return (c.winLo + c.winHi) / 2;
+    if (c.winLo <= c.winHi) return (c.winLo + c.winHi) / 2;
+    // Degenerate window (gap not yet grown by V3.1) — geometric center.
+    return (c.lo + c.hi) / 2;
   };
+
+  /** Flat cost penalty for routing via an outer corridor: interior carriers
+   *  can grow to fit (V3.1), so prefer them when distances are comparable. */
+  const OUTER_PENALTY = 80;
 
   /** Is the straight lane between two main coords at `cross` free of nodes? */
   const laneFree = (m0: number, m1: number, cross: number, exclude: PlacedNode[]): boolean => {
@@ -430,7 +444,6 @@ export function planEdges(
         let found = -1;
         for (const ci of cands) {
           const c = carriers[ci]!;
-          if (c.winHi - c.winLo < 0) continue;
           const t = carrierEst(c);
           const sm = p.s.side === FWD ? mHi(p.src) : mLo(p.src);
           const dm = p.d.side === BWD ? mLo(p.dst) : mHi(p.dst);
@@ -451,9 +464,8 @@ export function planEdges(
       let best = -1, bestCost = Infinity;
       for (const c of carriers) {
         if (c.axis !== bridgeAxis) continue;
-        if (c.winHi - c.winLo < 0) continue;
         const t = carrierEst(c);
-        const cost = Math.abs(t - sRef) + Math.abs(t - dRef);
+        const cost = Math.abs(t - sRef) + Math.abs(t - dRef) + (c.outer ? OUTER_PENALTY : 0);
         if (cost < bestCost - 0.5) { bestCost = cost; best = c.index; }
       }
       p.chain = best >= 0 ? [sc, best, dc] : [sc, dc];
@@ -733,7 +745,7 @@ export function planEdges(
     for (let i = 0; i < n; i++) {
       for (const m of tracks[i]!.members) trackPos.set(`${m.ei}:${c.index}`, positions[i]!);
     }
-    if (typeof process !== 'undefined' && process.env?.CH_DEBUG) {
+    if (typeof globalThis !== "undefined" && (globalThis as Record<string, unknown>).CH_DEBUG) {
       for (let i = 0; i < n; i++) {
         const t = tracks[i]!;
         console.log(`  carrier#${c.index} track@${Math.round(positions[i]! * 10) / 10} win[${Math.round(t.winLo)},${Math.round(t.winHi)}] members ${t.members.map((m) => `${m.ei}[${Math.round(m.lo)},${Math.round(m.hi)}]`).join(' ')}`);
@@ -747,6 +759,185 @@ export function planEdges(
         center: c.outer !== null ? 0 : (comLo <= comHi ? (comLo + comHi) / 2 : (c.winLo + c.winHi) / 2),
         tracks: positions,
       });
+    }
+  };
+
+  // ── V3.1: channel/highway capacity → gap growth ────────────────────────────
+  //    Required window per interior carrier = (trackCount − 1) × TRACK_PITCH
+  //    inside the common member window (which already encodes JETTY, the
+  //    landing need and BORDER_KEEPOUT). Any deficit widens the gap: everything
+  //    beyond it shifts, zones spanning it stretch (zone-sizing preserved).
+  interface GrowthOp { axis: 'main' | 'cross'; t: number; delta: number; }
+
+  const computeGrowth = (): GrowthOp[] => {
+    const ops: GrowthOp[] = [];
+    const all = [...buildMembers('cross'), ...buildMembers('main')];
+    const perCarrier = new Map<number, Member[]>();
+    for (const m of all) {
+      if (!perCarrier.has(m.carrier)) perCarrier.set(m.carrier, []);
+      perCarrier.get(m.carrier)!.push(m);
+    }
+    for (const [ci, ms] of [...perCarrier.entries()].sort((a, b) => a[0] - b[0])) {
+      const c = carriers[ci]!;
+      if (c.outer !== null) continue;
+      const tracks = packCarrier(ms);
+      let comLo = -INF, comHi = INF;
+      for (const t of tracks) { comLo = Math.max(comLo, t.winLo); comHi = Math.min(comHi, t.winHi); }
+      const deficit = (tracks.length - 1) * TRACK_PITCH - (comHi - comLo);
+      if (deficit > 0.5) {
+        const t = c.winLo <= c.winHi ? (c.winLo + c.winHi) / 2 : (c.lo + c.hi) / 2;
+        ops.push({ axis: c.axis, t, delta: deficit + 4 });
+      }
+    }
+    return ops;
+  };
+
+  const applyGrowth = (ops: GrowthOp[]) => {
+    for (const axis of ['main', 'cross'] as const) {
+      const axisOps = ops.filter((o) => o.axis === axis);
+      if (axisOps.length === 0) continue;
+      const shiftAt = (v: number) => axisOps.reduce((s, o) => s + (o.t < v ? o.delta : 0), 0);
+      const lof = axis === 'main' ? mLo : cLo;
+      const hif = axis === 'main' ? mHi : cHi;
+      const setLo = axis === 'main' ? setMLo : setCLo;
+      const setHi = axis === 'main' ? setMHi : setCHi;
+      for (const n of nodes) {
+        const d = shiftAt(lof(n));
+        if (d > 0) { const size = hif(n) - lof(n); setLo(n, lof(n) + d); setHi(n, lof(n) + size); }
+      }
+      for (const z of zones) {
+        const dLo = shiftAt(lof(z));
+        const dHi = shiftAt(hif(z));
+        const lo = lof(z) + dLo, hi = hif(z) + dHi;
+        setLo(z, lo);
+        setHi(z, hi);
+      }
+    }
+  };
+
+  // ── V3.2: port demand → node-side capacity ─────────────────────────────────
+  //    A side needing k ports requires (k − 1) × PORT_PITCH of usable port
+  //    zone; if the side is too short, the node grows along the cross axis
+  //    (min sizes become floors). Scaled zones (hexagon band) converge via a
+  //    measured growth factor. Free space is bounded by neighbors (12px) and
+  //    the containing zones' padding above; overflow expands zones downward.
+  const growNodeForPorts = (node: PlacedNode, side: Side, needed: number): boolean => {
+    let grew = false;
+    for (let iter = 0; iter < 3; iter++) {
+      const zone = portZone(node.id, side);
+      if (!zone) return grew;
+      const usable = zone.hi - zone.lo;
+      let deficit = needed - usable;
+      if (deficit <= 0.5) return grew;
+      // Estimate the zone-growth scale by probing.
+      const before = usable;
+      const grow = (delta: number) => {
+        // Free space upward is limited by main-overlapping neighbors and the
+        // containing zones' label padding; downward expansion is unlimited
+        // (containing zones stretch to keep their bottom padding).
+        let freeLo = Infinity;
+        for (const z of zones) {
+          if (mLo(node) >= mLo(z) && mHi(node) <= mHi(z) && cLo(node) >= cLo(z) && cHi(node) <= cHi(z)) {
+            freeLo = Math.min(freeLo, cLo(node) - (cLo(z) + zonePadCLo));
+          }
+        }
+        for (const o of nodes) {
+          if (o === node) continue;
+          if (mLo(o) < mHi(node) && mLo(node) < mHi(o)) {
+            if (cHi(o) <= cLo(node)) freeLo = Math.min(freeLo, cLo(node) - cHi(o) - 12);
+            }
+        }
+        if (!Number.isFinite(freeLo)) freeLo = delta / 2;
+        const dLo = Math.max(0, Math.min(delta / 2, freeLo));
+        const dHi = delta - dLo;
+        setCLo(node, cLo(node) - dLo);
+        setCHi(node, cHi(node) + dHi);
+        // Keep containing zones' bottom padding.
+        for (const z of [...zones].sort((a, b) => a.w * a.h - b.w * b.h)) {
+          if (mLo(node) >= mLo(z) && mHi(node) <= mHi(z) && cLo(node) >= cLo(z) - 0.01) {
+            if (cHi(node) + zonePadCHi > cHi(z)) setCHi(z, cHi(node) + zonePadCHi);
+            if (cLo(node) - 8 < cLo(z)) setCLo(z, cLo(node) - 8);
+          }
+        }
+      };
+      grow(deficit);
+      const after = portZone(node.id, side);
+      const gained = after ? (after.hi - after.lo) - before : 0;
+      grew = grew || gained > 0.1;
+      if (gained <= 0.1) return grew; // fixed-size zone: overflow handles it
+      const scale = gained / deficit;
+      deficit = needed - (before + gained);
+      if (deficit > 0.5 && scale > 0.05) grow(deficit / Math.max(scale, 0.25));
+      const final = portZone(node.id, side);
+      if (final && final.hi - final.lo >= needed - 0.5) return true;
+    }
+    return grew;
+  };
+
+  const applyPortGrowth = (): boolean => {
+    let changed = false;
+    for (const key of [...groups.keys()].sort()) {
+      const g = groups.get(key)!;
+      // Only the cross axis grows (main sizes are the column grid's domain).
+      if (isVertSide(g.side) !== LR) continue;
+      const zone = portZone(g.node.id, g.side);
+      if (!zone) continue;
+      const needed = (g.members.length - 1) * PORT_PITCH;
+      if (needed <= zone.hi - zone.lo) continue;
+      if (growNodeForPorts(g.node, g.side, needed)) changed = true;
+    }
+    return changed;
+  };
+
+  // ── V3.3: straightness alignment (Brandes–Köpf-lite) ───────────────────────
+  //    Walk edges in declaration order; when the two ports of a one-carrier Z
+  //    could align by shifting an endpoint node ≤ 24px along the cross axis
+  //    without violating committed alignments, the 16px node-spacing minimum
+  //    or zone padding, shift it and commit both nodes.
+  const committed = new Set<PlacedNode>();
+
+  const tryShiftNode = (node: PlacedNode, d: number): boolean => {
+    if (committed.has(node) || Math.abs(d) > 24.01) return false;
+    const newLo = cLo(node) + d, newHi = cHi(node) + d;
+    for (const o of nodes) {
+      if (o === node) continue;
+      if (mLo(o) < mHi(node) && mLo(node) < mHi(o)) {
+        // Cross-axis separation of at least 16px must survive the shift.
+        if (!(newHi + 16 <= cLo(o) || cHi(o) + 16 <= newLo)) return false;
+      }
+    }
+    for (const z of zones) {
+      const inside = mLo(node) >= mLo(z) && mHi(node) <= mHi(z) && cLo(node) >= cLo(z) - 0.01 && cHi(node) <= cHi(z) + 0.01;
+      if (inside) {
+        if (newLo < cLo(z) + zonePadCLo - 0.01 || newHi > cHi(z) - zonePadCHi + 0.01) return false;
+      } else {
+        // Never shift into a foreign zone.
+        const overlaps = mLo(node) < mHi(z) && mLo(z) < mHi(node) && newLo < cHi(z) + 8 && cLo(z) - 8 < newHi;
+        const overlappedBefore = mLo(node) < mHi(z) && mLo(z) < mHi(node) && cLo(node) < cHi(z) + 8 && cLo(z) - 8 < cHi(node);
+        if (overlaps && !overlappedBefore) return false;
+      }
+    }
+    setCLo(node, newLo);
+    setCHi(node, newHi);
+    return true;
+  };
+
+  const alignStraight = () => {
+    for (const p of plans) {
+      if (p.chain.length !== 1) continue;
+      if (p.s.side === p.d.side) continue;
+      const c = carriers[p.chain[0]!]!;
+      if (c.axis !== 'main') continue; // vertical pairs straighten via port slides
+      const S = portPt(p, 'src'), D = portPt(p, 'dst');
+      const d = ptCross(S) - ptCross(D);
+      if (Math.abs(d) < 0.25) { committed.add(p.src); committed.add(p.dst); continue; }
+      if (Math.abs(d) > 24) continue;
+      const sb = bandOf.get(p.src.id)!, db = bandOf.get(p.dst.id)!;
+      if (Math.abs(sb - db) > 1 && !laneFree(ptMain(S), ptMain(D), ptCross(S), [p.src, p.dst])) continue;
+      if (tryShiftNode(p.dst, d) || tryShiftNode(p.src, -d)) {
+        committed.add(p.src);
+        committed.add(p.dst);
+      }
     }
   };
 
@@ -809,10 +1000,31 @@ export function planEdges(
     rebuildCarriers();
     classify();
     buildGroups();
-    if (!applyOverflow()) break;
+    const grew = applyPortGrowth();   // V3.2
+    const moved = applyOverflow();
+    if (!grew && !moved) break;
   }
 
-  // V3 (growth + alignment) hooks in here in later work-order items.
+  // V3.1 — grow gaps until every carrier fits its tracks at full pitch.
+  for (let iter = 0; iter < 4; iter++) {
+    const ops = computeGrowth();
+    if (ops.length === 0) break;
+    applyGrowth(ops);
+    rebuildCarriers();
+    classify();
+    buildGroups();
+  }
+
+  // V3.3 — straighten near-aligned pairs by shifting endpoint nodes, then
+  // re-derive carriers/chains on the final geometry. Port groups are only
+  // rebuilt when a side flipped (offsets must stay stable for the committed
+  // alignments).
+  alignStraight();
+  rebuildCarriers();
+  classify();
+  if (plans.some((p) => p.s.group!.side !== p.s.side || p.d.group!.side !== p.d.side)) {
+    buildGroups();
+  }
 
   snapStraight();
 
