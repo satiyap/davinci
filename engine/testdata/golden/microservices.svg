@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1247.9999999999998" height="617" viewBox="0 0 1247.9999999999998 617">
+<defs><marker id="arrow-filled" markerWidth="10" markerHeight="7" refX="10" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#1e40af" />
+    </marker><marker id="arrow-open" markerWidth="10" markerHeight="7" refX="10" refY="3.5" orient="auto">
+      <polyline points="0 0, 10 3.5, 0 7" fill="none" stroke="#1e40af" stroke-width="1.5" />
+    </marker><marker id="arrow-cross" markerWidth="10" markerHeight="10" refX="5" refY="5" orient="auto">
+      <line x1="0" y1="0" x2="10" y2="10" stroke="#1e40af" stroke-width="2" />
+      <line x1="10" y1="0" x2="0" y2="10" stroke="#1e40af" stroke-width="2" />
+    </marker><marker id="arrow-circle" markerWidth="10" markerHeight="10" refX="5" refY="5" orient="auto">
+      <circle cx="5" cy="5" r="4" fill="none" stroke="#1e40af" stroke-width="1.5" />
+    </marker><marker id="arrow-filled-rev" markerWidth="10" markerHeight="7" refX="10" refY="3.5" orient="auto-start-reverse">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#1e40af" />
+    </marker><marker id="arrow-open-rev" markerWidth="10" markerHeight="7" refX="10" refY="3.5" orient="auto-start-reverse">
+      <polyline points="0 0, 10 3.5, 0 7" fill="none" stroke="#1e40af" stroke-width="1.5" />
+    </marker><marker id="start-circle" markerWidth="10" markerHeight="10" refX="5" refY="5" orient="auto">
+      <circle cx="5" cy="5" r="4" fill="none" stroke="#1e40af" stroke-width="1.5" />
+    </marker><marker id="start-cross" markerWidth="10" markerHeight="10" refX="5" refY="5" orient="auto">
+    <line x1="0" y1="0" x2="10" y2="10" stroke="#1e40af" stroke-width="2" />
+    <line x1="10" y1="0" x2="0" y2="10" stroke="#1e40af" stroke-width="2" />
+  </marker></defs>
+<rect width="100%" height="100%" fill="#f8fafc" /><line x1="80" y1="112" x2="80" y2="587" stroke="#93c5fd" stroke-width="1" /><line x1="400.4" y1="112" x2="400.4" y2="587" stroke="#93c5fd" stroke-width="1" /><line x1="677.5999999999999" y1="112" x2="677.5999999999999" y2="587" stroke="#93c5fd" stroke-width="1" /><line x1="896.8" y1="112" x2="896.8" y2="587" stroke="#93c5fd" stroke-width="1" /><line x1="1137.6" y1="112" x2="1137.6" y2="587" stroke="#93c5fd" stroke-width="1" />
+    <rect x="330.2" y="177" width="651.2" height="235" fill="#eff6ff" fill-opacity="0.5" stroke="#3b82f6" stroke-width="1.5" rx="2" />
+    <path d="M 330.2 177 L 369.2 177 L 369.2 191 L 363.2 197 L 330.2 197 Z" fill="#eff6ff" stroke="#3b82f6" stroke-width="1" />
+    <text x="335.2" y="191" fill="#1e40af" font-family="Arial, sans-serif" font-size="11" font-weight="bold">PAR</text>
+    <text x="379.2" y="191" fill="#1e40af" font-family="Arial, sans-serif" font-size="11">[Process payment and check inventory]</text>
+  
+    <line x1="330.2" y1="292" x2="981.4000000000001" y2="292" stroke="#3b82f6" stroke-width="1" stroke-dasharray="8,4" />
+    
+  <g data-line="1" style="cursor:pointer"><text x="623.9999999999999" y="41" text-anchor="middle" fill="#1e3a8a" font-family="Arial, sans-serif" font-size="20">Order Processing</text></g><g data-line="9" style="cursor:pointer">
+    
+    <line x1="80" y1="154.5" x2="397.4" y2="154.5" stroke="#1e40af" stroke-width="1.5"  marker-end="url(#arrow-filled)"  />
+    <g><rect x="196.6" y="132.5" width="87.2" height="20" fill="#f8fafc" /><text x="240.2" y="148.5" text-anchor="middle" fill="#1e40af" font-family="Arial, sans-serif" font-size="12">Place order</text></g>
+  </g><g data-line="13" style="cursor:pointer">
+    
+    <line x1="400.4" y1="224.5" x2="674.5999999999999" y2="224.5" stroke="#1e40af" stroke-width="1.5"  marker-end="url(#arrow-filled)"  />
+    <g><rect x="481" y="202.5" width="116" height="20" fill="#f8fafc" /><text x="539" y="218.5" text-anchor="middle" fill="#1e40af" font-family="Arial, sans-serif" font-size="12">Process payment</text></g>
+  </g><g data-line="15" style="cursor:pointer">
+    
+    <line x1="677.5999999999999" y1="269.5" x2="403.4" y2="269.5" stroke="#1e40af" stroke-width="1.5" stroke-dasharray="6,4" marker-end="url(#arrow-filled)"  />
+    <g><rect x="473.8" y="247.5" width="130.39999999999998" height="20" fill="#f8fafc" /><text x="539" y="263.5" text-anchor="middle" fill="#1e40af" font-family="Arial, sans-serif" font-size="12">Payment confirmed</text></g>
+  </g><g data-line="18" style="cursor:pointer">
+    
+    <line x1="400.4" y1="334.5" x2="893.8" y2="334.5" stroke="#1e40af" stroke-width="1.5"  marker-end="url(#arrow-filled)"  />
+    <g><rect x="597.8" y="312.5" width="101.6" height="20" fill="#f8fafc" /><text x="648.5999999999999" y="328.5" text-anchor="middle" fill="#1e40af" font-family="Arial, sans-serif" font-size="12">Reserve items</text></g>
+  </g><g data-line="20" style="cursor:pointer">
+    
+    <line x1="896.8" y1="379.5" x2="403.4" y2="379.5" stroke="#1e40af" stroke-width="1.5" stroke-dasharray="6,4" marker-end="url(#arrow-filled)"  />
+    <g><rect x="594.1999999999999" y="357.5" width="108.8" height="20" fill="#f8fafc" /><text x="648.5999999999999" y="373.5" text-anchor="middle" fill="#1e40af" font-family="Arial, sans-serif" font-size="12">Items reserved</text></g>
+  </g><g data-line="24" style="cursor:pointer">
+    
+    <line x1="400.4" y1="444.5" x2="1134.6" y2="444.5" stroke="#1e40af" stroke-width="1.5"  marker-end="url(#arrow-filled)"  />
+    <g><rect x="703.8" y="422.5" width="130.39999999999998" height="20" fill="#f8fafc" /><text x="769" y="438.5" text-anchor="middle" fill="#1e40af" font-family="Arial, sans-serif" font-size="12">Send confirmation</text></g>
+  </g><g data-line="25" style="cursor:pointer">
+    
+    <line x1="1137.6" y1="489.5" x2="83" y2="489.5" stroke="#1e40af" stroke-width="1.5" stroke-dasharray="6,4" marker-end="url(#arrow-filled)"  />
+    <g><rect x="529.1999999999999" y="467.5" width="159.2" height="20" fill="#f8fafc" /><text x="608.8" y="483.5" text-anchor="middle" fill="#1e40af" font-family="Arial, sans-serif" font-size="12">Order confirmed email</text></g>
+  </g><g data-line="27" style="cursor:pointer">
+    
+    <line x1="400.4" y1="534.5" x2="83" y2="534.5" stroke="#1e40af" stroke-width="1.5" stroke-dasharray="6,4" marker-end="url(#arrow-filled)"  />
+    <g><rect x="146.2" y="512.5" width="188" height="20" fill="#f8fafc" /><text x="240.2" y="528.5" text-anchor="middle" fill="#1e40af" font-family="Arial, sans-serif" font-size="12">Order placed successfully</text></g>
+  </g><g data-line="14" style="cursor:pointer"><rect x="672.5999999999999" y="224.5" width="10" height="45" fill="#dbeafe" stroke="#1e40af" stroke-width="1" /></g><g data-line="19" style="cursor:pointer"><rect x="891.8" y="334.5" width="10" height="45" fill="#dbeafe" stroke="#1e40af" stroke-width="1" /></g><g data-line="10" style="cursor:pointer"><rect x="395.4" y="154.5" width="10" height="380" fill="#dbeafe" stroke="#1e40af" stroke-width="1" /></g><g data-line="3" style="cursor:pointer">
+        <rect x="30" y="76" width="100" height="36" rx="3" fill="#ffffff" stroke="#1e40af" stroke-width="1.5" />
+        <text x="80" y="99" text-anchor="middle" fill="#1e40af" font-family="Arial, sans-serif" font-size="13">Customer</text>
+      </g><g data-line="4" style="cursor:pointer">
+        <rect x="345.2" y="76" width="110.39999999999999" height="36" rx="3" fill="#ffffff" stroke="#1e40af" stroke-width="1.5" />
+        <text x="400.4" y="99" text-anchor="middle" fill="#1e40af" font-family="Arial, sans-serif" font-size="13">OrderService</text>
+      </g><g data-line="5" style="cursor:pointer">
+        <rect x="615.1999999999999" y="76" width="124.8" height="36" rx="3" fill="#ffffff" stroke="#1e40af" stroke-width="1.5" />
+        <text x="677.5999999999999" y="99" text-anchor="middle" fill="#1e40af" font-family="Arial, sans-serif" font-size="13">PaymentService</text>
+      </g><g data-line="6" style="cursor:pointer">
+        <rect x="827.1999999999999" y="76" width="139.2" height="36" rx="3" fill="#ffffff" stroke="#1e40af" stroke-width="1.5" />
+        <text x="896.8" y="99" text-anchor="middle" fill="#1e40af" font-family="Arial, sans-serif" font-size="13">InventoryService</text>
+      </g><g data-line="7" style="cursor:pointer">
+        <rect x="1057.1999999999998" y="76" width="160.79999999999998" height="36" rx="3" fill="#ffffff" stroke="#1e40af" stroke-width="1.5" />
+        <text x="1137.6" y="99" text-anchor="middle" fill="#1e40af" font-family="Arial, sans-serif" font-size="13">NotificationService</text>
+      </g>
+</svg>

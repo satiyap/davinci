@@ -10,5 +10,9 @@
   "files": [
     "*.ts"
   ],
+  "scripts": {
+    "test": "bun test",
+    "update-golden": "bun run scripts/update-golden.ts"
+  },
   "license": "MIT"
 }
