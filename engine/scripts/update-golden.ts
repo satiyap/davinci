@@ -13,6 +13,7 @@ import { parseDiagram, renderDiagram } from '../index.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const examplesDir = join(here, '..', '..', 'examples');
+const reproDir = join(here, '..', 'testdata', 'repro');
 const goldenDir = join(here, '..', 'testdata', 'golden');
 
 if (!existsSync(goldenDir)) mkdirSync(goldenDir, { recursive: true });
@@ -27,6 +28,17 @@ for (const f of files) {
   const svg = renderDiagram(parseDiagram(dsl));
   writeFileSync(join(goldenDir, f.replace(/\.dsl$/, '.svg')), svg);
   count++;
+}
+
+// Repro fixtures live outside examples/ (kept off the web dropdown) but are
+// locked as goldens too, with a `repro-` prefix.
+if (existsSync(reproDir)) {
+  for (const f of readdirSync(reproDir).filter((f) => f.endsWith('.dsl'))) {
+    const dsl = readFileSync(join(reproDir, f), 'utf-8');
+    const svg = renderDiagram(parseDiagram(dsl));
+    writeFileSync(join(goldenDir, 'repro-' + f.replace(/\.dsl$/, '.svg')), svg);
+    count++;
+  }
 }
 
 console.log(`Regenerated ${count} golden SVGs in ${goldenDir}`);
