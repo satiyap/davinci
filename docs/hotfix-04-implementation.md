@@ -40,6 +40,26 @@ A fourth defect, reported after the initial P1–P3 work landed:
    position. There is no minimum-length constraint on *interior* (non-terminal)
    segments — R1's JETTY rule only governs the first and last segments.
 
+A fifth defect, reported from the web app:
+
+5. **Labeled parallel edges overlap:** when two or more edges with different labels share
+   a parallel-run track (or run close together), their text labels visually collide — the
+   `NUDGE_PITCH` (10px) is far smaller than a typical label width (40–70px at 11px font).
+   Additionally, labels on *different* edges can land at nearly the same (x, y) anchor when
+   their segments happen to cross or run alongside each other. Verified examples (OT repro):
+   - `Viewer → TV` ("watch", labelW=41) and `Viewer → Mobile` ("watch", labelW=41) share
+     track x≈104.8 — labels only 24px apart center-to-center, but each is 41px wide.
+   - `Transcoder → Media` ("rendition", labelW=67.4) and `Transcoder → Thumb` ("frame",
+     labelW=41) are on tracks 600.6 and 595.6 — only 5px apart.
+   - `GW → Playback` ("stream") and `Auth → UserDB` ("SQL") have label anchors at
+     (964.4, 226.0) and (963.3, 226.0) — dx=1.1, dy=0.0: nearly identical positions on
+     different edges.
+
+   Root cause: the R2 nudge pitch is a fixed 10px geometric constant — it separates the
+   *lines* but not the *text*. The R4.3 clear-interval placement only avoids edge-edge
+   intersections on a single edge's own segment; it does not check other edges' label
+   anchors. There is no global label de-collision pass.
+
 **Prerequisites & boundaries:** requires [`hotfix-03-implementation.md`](hotfix-03-implementation.md)
 merged (this builds on `routeEdge`, `JETTY`, and the R3 fan distribution). **Do not modify
 the Hotfix 03 work order or reopen its PR** — all changes here are additive:
@@ -164,11 +184,71 @@ removed); workflow + sequence goldens should remain byte-identical (workflow has
 no zones; the interior-segment minimum may merge a few collinear points but the
 rendered SVG should be unchanged).
 
+## P5 — Label separation for parallel and crossing edges · size S
+
+Fixes defect 5 (labeled edges overlap). Two cooperating rules:
+
+### P5a — Label-aware nudge pitch
+
+The R2 parallel-run nudge uses a fixed `NUDGE_PITCH = 10`px. For labeled edges,
+the pitch must be at least `max(labelW_i) + 8`px (label width + 4px padding on each
+side) so the text rectangles don't overlap. When a track group contains labeled
+edges, compute the effective pitch as:
+
+```
+pitch = max(NUDGE_PITCH, max_labelW_in_group + 8)
+```
+
+This only widens the spacing — it never narrows it below 10px. The center-symmetric
+offset formula stays the same (`0, ±P, ±2P …`); only `P` changes per group.
+Unlabeled edges in the same group use the same (possibly widened) pitch for visual
+consistency.
+
+Implementation: in `offsetParallelRuns`, after grouping by track, scan each
+group for labeled edges and compute the effective pitch. Apply the JETTY guard as
+today (skip a nudge that would erode a terminal stub).
+
+### P5b — Global label de-collision pass
+
+After all routing and label placement is done, run a final `decollideLabels`
+pass over all edge routes that checks every pair of labeled edges for overlap
+(anchor distance < `(labelW_a + labelW_b) / 2 + 4` on the cross-axis and < `16px`
+on the along-axis). When two labels collide:
+
+1. Try to shift each label along its own segment to a clear interval (reuse the
+   R4.3 `clearLabelAnchor` logic, but add the *other label's* anchor as an
+   additional intersection point).
+2. If shifting along the segment doesn't resolve the collision (the segment is
+   too short or all intervals are blocked), nudge the label perpendicular to the
+   segment by `±(minLabelW / 2 + 4)` — placing it above/below the line instead of
+   on it.
+3. Deterministic order: sort colliding pairs by `(min(labelY), min(labelX),
+   edgeFrom)`, resolve the first pair, re-scan, repeat. At most 3 passes.
+
+The pass lives in `architecture/layout.ts` and `workflow/layout.ts` (or a shared
+helper in `route.ts`), run as the very last step before returning the layout.
+
+### Acceptance — appended to P3/P4 assertions in `engine/route.test.ts`
+
+- [ ] **No label overlap:** for every pair of labeled edges with different labels,
+      the label anchors are separated by at least `(labelW_a + labelW_b) / 2 + 4`px
+      on the cross-axis or `16px` on the along-axis (architecture + workflow).
+- [ ] **Label-aware pitch:** for every parallel-run group containing labeled edges,
+      the track spacing ≥ `max(labelW) + 8`px (or `NUDGE_PITCH`, whichever is larger).
+
+### Order & golden policy
+
+P5 lands as an additive patch after P4. Goldens: architecture + OTT repro will
+change (labels move to avoid collisions); workflow goldens may change if labeled
+parallel edges exist; sequence goldens byte-identical.
+
 One PR: P1 + P2 + P3 (they are one behavior — "where an arrow may land").
 P4 is a follow-up patch to the same PR (additive, no P1–P3 changes).
+P5 is a further follow-up patch (additive, no P1–P4 changes).
 
 - [ ] All P3 assertions green over the full corpus.
 - [ ] All P4 assertions green over the full corpus.
+- [ ] All P5 assertions green over the full corpus.
 - [ ] Hotfix 03's `route.test.ts` assertions untouched and green.
 - [ ] Golden regeneration in one reviewed commit (architecture goldens + OTT repro; workflow
       goldens should be byte-identical — workflow shapes have no curved/corner port hazards;
@@ -178,3 +258,7 @@ P4 is a follow-up patch to the same PR (additive, no P1–P3 changes).
 - [ ] Visual re-check of the OTT repro: no sharp hooks or staircases just inside zone
       borders — `Auth→Session`, `Bus→Reco`, `Transcoder→Thumb`, `Playback→Media` all have
       smooth approaches with all segments ≥ 8px.
+- [ ] Visual re-check of the OTT repro: no two labels with different text overlap —
+      `Viewer→TV`/`Viewer→Mobile` ("watch") labels are separated by ≥ labelW + 8;
+      `Transcoder→Media` ("rendition") / `Transcoder→Thumb` ("frame") labels don't
+      collide; `GW→Playback` ("stream") / `Auth→UserDB` ("SQL") labels are moved apart.
