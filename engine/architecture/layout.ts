@@ -19,7 +19,7 @@ import { getTheme } from '../themes';
 import { maxLineWidth } from '../core/text';
 import {
   buildPath, round, labelHaloWidth, routeEdge,
-  hClear, vClear, segIntersectsBox, obstacleInflate, isVertSide, NUDGE_PITCH, JETTY, clearLabelAnchor,
+  hClear, vClear, segIntersectsBox, obstacleInflate, isVertSide, NUDGE_PITCH, JETTY, CORNER_KEEPOUT, clearLabelAnchor,
   type Pt, type Port, type Side, type RouteCtx,
 } from '../graph/route';
 
@@ -294,7 +294,7 @@ export function layoutArchitecture(model: ArchitectureModel): ArchitectureLayout
 
   // 5. Edge routing in absolute space (batch: port fan-out + parallel-run
   //    offsets + node obstacle avoidance — see routeArchEdges, H4).
-  const edgeRoutes = routeArchEdges(edges, nodeRects);
+  const edgeRoutes = routeArchEdges(edges, nodeRects, nodeMap);
 
   // 6. Canvas trim (H5.3). Compute the true content bounding box over nodes,
   // zones, edge routes and edge labels, then shift everything to a fixed margin
@@ -359,15 +359,131 @@ function getThemeLayers(themeName?: string): Record<string, LayerStyle> {
   return getTheme(themeName ?? 'default').layers ?? {};
 }
 
-/** Which sides of source/target an edge attaches to, from their centers. */
-function sidesFor(a: ArchNodeRect, b: ArchNodeRect): { srcSide: Side; dstSide: Side } {
-  const acx = a.x + a.w / 2, acy = a.y + a.h / 2;
-  const bcx = b.x + b.w / 2, bcy = b.y + b.h / 2;
-  const dx = bcx - acx, dy = bcy - acy;
-  if (Math.abs(dx) >= Math.abs(dy)) {
-    return dx >= 0 ? { srcSide: 'right', dstSide: 'left' } : { srcSide: 'left', dstSide: 'right' };
+// ─── Hotfix 04: shape-true port zones (P1) + corner keep-out (P2) ──────────
+
+/** Paint-time shape constants — must match the painters in svg.ts. */
+const DB_CAP_H = 8;   // cylinder cap height (database, cache)
+const QUEUE_CAP_W = 10; // horizontal cylinder cap width (queue)
+const GATEWAY_OFF = 14; // hexagon point inset
+const STORAGE_FOLD = 12; // storage folded-corner size
+
+/**
+ * Legal port zone for a node kind + side (P1). Returns the [lo, hi] range (on
+ * the side's perpendicular axis) where an arrow may land on the drawn outline.
+ * The zone is already inset by CORNER_KEEPOUT (P2). Returns null when the side
+ * is not legal for that kind (e.g. person top/bottom).
+ */
+function legalPortZone(
+  kind: ArchNode['kind'],
+  r: { x: number; y: number; w: number; h: number },
+  side: Side,
+): { lo: number; hi: number } | null {
+  const vert = isVertSide(side);
+  const len = vert ? r.h : r.w;
+  const origin = vert ? r.y : r.x;
+  const K = CORNER_KEEPOUT;
+
+  // Helper: full side inset by K at both ends.
+  const full = () => ({ lo: origin + K, hi: origin + len - K });
+  // Center-only with small tolerance: a narrow band around the side midpoint
+  // so the fan distribution can spread k edges a few px (avoids duplicate ports
+  // on shapes like gateway vertices or cylinder cap apexes).
+  const center = () => ({ lo: origin + len / 2 - 4, hi: origin + len / 2 + 4 });
+
+  switch (kind) {
+    case 'database':
+    case 'cache': {
+      // Cylinder: left/right sides have a straight wall between the caps.
+      // top/bottom are the cap apex (center only).
+      if (vert) return { lo: r.y + DB_CAP_H * 2, hi: r.y + r.h - DB_CAP_H };
+      return center();
+    }
+    case 'queue': {
+      // Horizontal cylinder: top/bottom have a flat middle; left/right are cap apexes.
+      if (!vert) return { lo: r.x + QUEUE_CAP_W * 2, hi: r.x + r.w - QUEUE_CAP_W };
+      return center();
+    }
+    case 'gateway': {
+      // Hexagon: left/right attach only at the mid-height vertex; top/bottom are the
+      // flat segments (middle 50% before inset).
+      if (vert) return center();
+      const flatStart = r.x + GATEWAY_OFF;
+      const flatEnd = r.x + r.w - GATEWAY_OFF;
+      return { lo: flatStart + K, hi: flatEnd - K };
+    }
+    case 'storage': {
+      // Folded corner: full left side; right side excludes the fold area at top;
+      // top excludes the fold area on the right; bottom is full.
+      if (side === 'right') return { lo: r.y + K, hi: r.y + r.h - STORAGE_FOLD - K };
+      if (side === 'top') return { lo: r.x + K, hi: r.x + r.w - STORAGE_FOLD - K };
+      return full();
+    }
+    case 'person':
+    case 'actor': {
+      // Figure mid-height +/- 8px on left/right only; never top/bottom.
+      if (!vert) return null;
+      const mid = r.y + 22 + 8; // shoulders center (~y+30)
+      return { lo: mid - 8, hi: mid + 8 };
+    }
+    case 'service':
+    case 'app':
+    case 'function':
+    case 'external':
+    case 'node':
+    default:
+      return full();
   }
-  return dy >= 0 ? { srcSide: 'bottom', dstSide: 'top' } : { srcSide: 'top', dstSide: 'bottom' };
+}
+
+/**
+ * Pick the best side for an edge endpoint, considering the adjacent-side
+ * switch (P2). When the far endpoint's projection clamps by more than half
+ * the side length, switch to the adjacent side facing the far endpoint.
+ * Evaluates candidates in fixed order (right, left, bottom, top) and picks
+ * the first whose projection lands inside its inset legal zone.
+ */
+function pickSide(
+  self: ArchNodeRect,
+  kind: ArchNode['kind'],
+  far: ArchNodeRect,
+): Side {
+  const selfCx = self.x + self.w / 2, selfCy = self.y + self.h / 2;
+  const farCx = far.x + far.w / 2, farCy = far.y + far.h / 2;
+  const dx = farCx - selfCx, dy = farCy - selfCy;
+  // Default side from the dominant axis.
+  let primary: Side;
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    primary = dx >= 0 ? 'right' : 'left';
+  } else {
+    primary = dy >= 0 ? 'bottom' : 'top';
+  }
+  // Check if the far endpoint projects within the legal zone of the primary side.
+  const zone = legalPortZone(kind, self, primary);
+  if (zone) {
+    const vert = isVertSide(primary);
+    const proj = vert ? farCy : farCx;
+    if (proj >= zone.lo && proj <= zone.hi) return primary;
+  }
+  // The projection is outside the legal zone. Try switching to an adjacent side
+  // that faces the far endpoint. Evaluate in fixed order: right, left, bottom, top.
+  const candidates: Side[] = ['right', 'left', 'bottom', 'top'];
+  for (const cand of candidates) {
+    if (cand === primary) continue;
+    const z = legalPortZone(kind, self, cand);
+    if (!z) continue;
+    // The candidate must face the far endpoint.
+    const facesRight = cand === 'right' && dx > 0;
+    const facesLeft = cand === 'left' && dx < 0;
+    const facesBottom = cand === 'bottom' && dy > 0;
+    const facesTop = cand === 'top' && dy < 0;
+    if (!facesRight && !facesLeft && !facesBottom && !facesTop) continue;
+    // The projection on the candidate side must land within its zone.
+    const vertC = isVertSide(cand);
+    const projC = vertC ? farCy : farCx;
+    if (projC >= z.lo && projC <= z.hi) return cand;
+  }
+  // Fallback: keep the primary side.
+  return primary;
 }
 
 
@@ -381,14 +497,17 @@ function sidesFor(a: ArchNodeRect, b: ArchNodeRect): { srcSide: Side; dstSide: S
  *  2. Obstacle avoidance: segments crossing a non-endpoint node bbox (inflated
  *     8px) detour around the nearer side, up to 2 detours per edge.
  */
-function routeArchEdges(edges: ArchEdge[], nodeRects: Map<string, ArchNodeRect>): ArchEdgeRoute[] {
+function routeArchEdges(edges: ArchEdge[], nodeRects: Map<string, ArchNodeRect>, nodeMap: Map<string, ArchNode>): ArchEdgeRoute[] {
   interface Meta { e: ArchEdge; a: ArchNodeRect; b: ArchNodeRect; srcSide: Side; dstSide: Side; srcPos: number; dstPos: number; }
   const metas: Meta[] = [];
   for (const e of edges) {
     const a = nodeRects.get(e.from);
     const b = nodeRects.get(e.to);
     if (!a || !b) continue;
-    const { srcSide, dstSide } = sidesFor(a, b);
+    const srcKind = nodeMap.get(e.from)?.kind ?? 'node';
+    const dstKind = nodeMap.get(e.to)?.kind ?? 'node';
+    const srcSide = pickSide(a, srcKind, b);
+    const dstSide = pickSide(b, dstKind, a);
     metas.push({ e, a, b, srcSide, dstSide, srcPos: 0, dstPos: 0 });
   }
 
@@ -412,9 +531,18 @@ function routeArchEdges(edges: ArchEdge[], nodeRects: Map<string, ArchNodeRect>)
     eps.sort((p, q) => p.farPerp - q.farPerp || (p.meta.e.from + p.meta.e.to).localeCompare(q.meta.e.from + q.meta.e.to));
     const vert = isVertSide(eps[0]!.side);
     const node = eps[0]!.node;
+    const nodeId = eps[0]!.which === 'src' ? eps[0]!.meta.e.from : eps[0]!.meta.e.to;
+    const kind = nodeMap.get(nodeId)?.kind ?? 'node';
+    const zone = legalPortZone(kind, node, eps[0]!.side);
+    // Fan distribution spans the middle 60% of the side, clamped to the legal
+    // port zone (P1) — the zone is already inset by CORNER_KEEPOUT (P2).
     const length = vert ? node.h : node.w;
     const origin = vert ? node.y : node.x;
-    const lo = origin + length * 0.2, hi = origin + length * 0.8;
+    let lo = origin + length * 0.2, hi = origin + length * 0.8;
+    if (zone) {
+      lo = Math.max(lo, zone.lo);
+      hi = Math.min(hi, zone.hi);
+    }
     const k = eps.length;
     eps.forEach((ep, i) => {
       const t = k === 1 ? 0.5 : i / (k - 1);
@@ -428,12 +556,40 @@ function routeArchEdges(edges: ArchEdge[], nodeRects: Map<string, ArchNodeRect>)
   const allRects = [...nodeRects.values()];
   const routes: ArchEdgeRoute[] = [];
   for (const m of metas) {
-    const srcPort: Port = { pt: portPoint(m.a, m.srcSide, m.srcPos), side: m.srcSide, rect: m.a };
-    const dstPort: Port = { pt: portPoint(m.b, m.dstSide, m.dstPos), side: m.dstSide, rect: m.b };
+    const srcKind = nodeMap.get(m.e.from)?.kind ?? 'node';
+    const dstKind = nodeMap.get(m.e.to)?.kind ?? 'node';
+    const srcPort: Port = { pt: portPoint(m.a, srcKind, m.srcSide, m.srcPos), side: m.srcSide, rect: m.a };
+    const dstPort: Port = { pt: portPoint(m.b, dstKind, m.dstSide, m.dstPos), side: m.dstSide, rect: m.b };
     const ctx: RouteCtx = { obstacles: allRects, srcId: m.e.from, dstId: m.e.to };
     const points = routeEdge(srcPort, dstPort, ctx);
+    // P1: routeEdge's straight-snap (slidePort) can move terminal points outside
+    // the legal port zone — re-clamp the first and last points back onto the
+    // drawn outline so arrowheads always land legally.
+    if (points.length >= 2) {
+      const srcZone = legalPortZone(srcKind, m.a, m.srcSide);
+      if (srcZone) {
+        const p0 = points[0]!;
+        const vert = isVertSide(m.srcSide);
+        const clamped = Math.max(srcZone.lo, Math.min(srcZone.hi, vert ? p0.y : p0.x));
+        if (vert) points[0] = { x: p0.x, y: clamped };
+        else points[0] = { x: clamped, y: p0.y };
+      }
+      const dstZone = legalPortZone(dstKind, m.b, m.dstSide);
+      if (dstZone) {
+        const pN = points[points.length - 1]!;
+        const vert = isVertSide(m.dstSide);
+        const clamped = Math.max(dstZone.lo, Math.min(dstZone.hi, vert ? pN.y : pN.x));
+        if (vert) points[points.length - 1] = { x: pN.x, y: clamped };
+        else points[points.length - 1] = { x: clamped, y: pN.y };
+      }
+    }
     routes.push(makeRoute(m.e, points));
   }
+
+  // P1 post-pass: routeEdge's straight-snap can slide multiple ports in the
+  // same fan group to the same point. Re-spread duplicates within the legal
+  // port zone so no two edges share a terminal point on the same node side.
+  dedupPortPoints(routes, metas, nodeMap);
 
   // R3 — approach rails. For k >= 2 edges sharing a node side, align the
   // near-terminal bend on a shared rail at JETTY from the border so the last
@@ -530,6 +686,65 @@ function channelDetour(p: Pt, q: Pt, boxes: ArchNodeRect[]): Pt[] | null {
     return null;
   }
   return null;
+}
+
+/** P1 post-pass: re-spread duplicate port points within their legal zone.
+ *  When routeEdge's straight-snap pushes two edges in the same fan group to
+ *  the same terminal point, this nudges them apart within the legal port zone
+ *  so no two edges share a port. */
+function dedupPortPoints(
+  routes: ArchEdgeRoute[],
+  metas: { e: ArchEdge; a: ArchNodeRect; b: ArchNodeRect; srcSide: Side; dstSide: Side }[],
+  nodeMap: Map<string, ArchNode>,
+): void {
+  const metaByKey = new Map(metas.map((m) => [`${m.e.from}->${m.e.to}`, m]));
+  // Group terminal points by (nodeId, roundedCoord).
+  const sideKey = (nodeId: string, side: Side, pt: Pt) =>
+    `${nodeId}:${side}:${Math.round(isVertSide(side) ? pt.y : pt.x)}`;
+  for (let pass = 0; pass < 3; pass++) {
+    let changed = false;
+    const seen = new Map<string, ArchEdgeRoute>();
+    for (const r of routes) {
+      const m = metaByKey.get(`${r.edge.from}->${r.edge.to}`);
+      if (!m) continue;
+      // Check src port.
+      const sKey = sideKey(m.e.from, m.srcSide, r.points[0]!);
+      if (seen.has(sKey)) {
+        // Duplicate — nudge this port by 1px within the legal zone.
+        const kind = nodeMap.get(m.e.from)?.kind ?? 'node';
+        const zone = legalPortZone(kind, m.a, m.srcSide);
+        const vert = isVertSide(m.srcSide);
+        const p0 = r.points[0]!;
+        const coord = vert ? p0.y : p0.x;
+        const sign = coord >= (zone ? (zone.lo + zone.hi) / 2 : coord) ? 1 : -1;
+        const newCoord = coord + sign * 1;
+        const clamped = zone ? Math.max(zone.lo, Math.min(zone.hi, newCoord)) : newCoord;
+        if (vert) r.points[0] = { x: p0.x, y: clamped };
+        else r.points[0] = { x: clamped, y: p0.y };
+        changed = true;
+      } else {
+        seen.set(sKey, r);
+      }
+      // Check dst port.
+      const dKey = sideKey(m.e.to, m.dstSide, r.points[r.points.length - 1]!);
+      if (seen.has(dKey)) {
+        const kind = nodeMap.get(m.e.to)?.kind ?? 'node';
+        const zone = legalPortZone(kind, m.b, m.dstSide);
+        const vert = isVertSide(m.dstSide);
+        const pN = r.points[r.points.length - 1]!;
+        const coord = vert ? pN.y : pN.x;
+        const sign = coord >= (zone ? (zone.lo + zone.hi) / 2 : coord) ? 1 : -1;
+        const newCoord = coord + sign * 1;
+        const clamped = zone ? Math.max(zone.lo, Math.min(zone.hi, newCoord)) : newCoord;
+        if (vert) r.points[r.points.length - 1] = { x: pN.x, y: clamped };
+        else r.points[r.points.length - 1] = { x: clamped, y: pN.y };
+        changed = true;
+      } else {
+        seen.set(dKey, r);
+      }
+    }
+    if (!changed) break;
+  }
 }
 
 /** R3 — Align near-terminal bends of fan-group edges on a shared approach rail
@@ -684,13 +899,17 @@ function reanchorLabel(route: ArchEdgeRoute): void {
   route.labelY = (p.y + q.y) / 2 - 6;
 }
 
-/** A port point on a node side at the given perpendicular position. */
-function portPoint(r: ArchNodeRect, side: Side, pos: number): Pt {
+/** A port point on a node side at the given perpendicular position, clamped
+ *  into the node's legal port zone (P1) with corner keep-out (P2). */
+function portPoint(r: ArchNodeRect, kind: ArchNode['kind'], side: Side, pos: number): Pt {
+  const zone = legalPortZone(kind, r, side);
+  let clamped = pos;
+  if (zone) clamped = Math.max(zone.lo, Math.min(zone.hi, pos));
   switch (side) {
-    case 'left': return { x: r.x, y: pos };
-    case 'right': return { x: r.x + r.w, y: pos };
-    case 'top': return { x: pos, y: r.y };
-    case 'bottom': return { x: pos, y: r.y + r.h };
+    case 'left': return { x: r.x, y: clamped };
+    case 'right': return { x: r.x + r.w, y: clamped };
+    case 'top': return { x: clamped, y: r.y };
+    case 'bottom': return { x: clamped, y: r.y + r.h };
   }
 }
 

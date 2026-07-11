@@ -33,6 +33,8 @@ export const ALIGN_TOL = 6;
 export const NUDGE_PITCH = 10;
 /** Base obstacle inflation (px beyond the node rect). */
 export const OBSTACLE_INFLATE = 8;
+/** Corner keep-out: ports are inset this many px from each end of a side (P2). */
+export const CORNER_KEEPOUT = 10;
 
 export type Side = 'top' | 'bottom' | 'left' | 'right';
 
