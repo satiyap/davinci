@@ -9,7 +9,10 @@ import type { WorkflowModel, WfNode, WfEdge, WfLane, WfNote } from '../types';
 import type { ArrangeConstraints, ArrangeOptions, ArrangeResult } from '../graph/arrange';
 import { arrange } from '../graph/arrange';
 import { maxLineWidth } from '../core/text';
-import { elbowPath, backEdgePath, labelAnchor, labelHaloWidth, round, type Pt } from '../graph/route';
+import {
+  routeEdge, collapseRoute, labelHaloWidth, round, clearLabelAnchor,
+  JETTY, ALIGN_TOL, type Pt, type Port, type Side, type RouteCtx,
+} from '../graph/route';
 
 const NODE_FONT = 13;
 const LABEL_FONT = 11;
@@ -128,8 +131,21 @@ export function layoutWorkflow(model: WorkflowModel): WorkflowLayout {
     const b = nodeRects.get(e.to);
     if (!a || !b) continue;
     const isBack = backKeys.has(`${e.from}->${e.to}`);
-    const route = routeEdge(e, a, b, isBack, nodeRects, marginX);
+    const route = routeWorkflowEdge(e, a, b, isBack, nodeRects, marginX, direction);
     edgeRoutes.push(route);
+  }
+
+  // R4.3 — clear-interval label placement. After all routing is done, recompute
+  // each label's anchor to avoid edge-edge intersections where a clear interval
+  // exists on the label's segment.
+  {
+    const allPts = edgeRoutes.map((r) => r.points);
+    for (const r of edgeRoutes) {
+      if (!r.edge.label || r.labelW <= 0) continue;
+      const anchor = clearLabelAnchor(r.points, allPts, r.labelW);
+      r.labelX = anchor.x;
+      r.labelY = anchor.y - 6;
+    }
   }
 
   // 7. Lanes: background bands covering each lane's nodes.
@@ -192,14 +208,15 @@ export function layoutWorkflow(model: WorkflowModel): WorkflowLayout {
   };
 }
 
-/** Route a single edge: straight, elbow, or back-edge side channel. */
-function routeEdge(
+/** Route a single edge: straight, elbow, or back-edge side channel (R1). */
+function routeWorkflowEdge(
   edge: WfEdge,
   a: NodeRect,
   b: NodeRect,
   isBack: boolean,
   nodeRects: Map<string, NodeRect>,
   marginX: number,
+  direction: 'TB' | 'LR',
 ): EdgeRoute {
   const srcCx = a.x + a.w / 2;
   const dstCx = b.x + b.w / 2;
@@ -214,31 +231,42 @@ function routeEdge(
     const channelX = useRight
       ? Math.max(...[...nodeRects.values()].map((r) => r.x + r.w)) + 28
       : minX - 28;
-    const srcSide: Pt = useRight
+    const srcPt: Pt = useRight
       ? { x: a.x + a.w, y: a.y + a.h / 2 }
       : { x: a.x, y: a.y + a.h / 2 };
-    const dstSide: Pt = useRight
+    const dstPt: Pt = useRight
       ? { x: b.x + b.w, y: b.y + b.h / 2 }
       : { x: b.x, y: b.y + b.h / 2 };
-    points = backEdgePath(srcSide, dstSide, channelX);
-    const anchor = labelAnchor(points);
+    // Back edges are same-side (both right or both left) → U-shape through
+    // the outer channel. 4-point path; collapseRoute drops collinear points.
+    points = collapseRoute([
+      srcPt,
+      { x: channelX, y: srcPt.y },
+      { x: channelX, y: dstPt.y },
+      dstPt,
+    ]);
+    const anchor = longestSegment(points);
     labelX = anchor.x;
     labelY = anchor.y - 6;
-  } else if (Math.abs(srcCx - dstCx) <= 1) {
-    // Straight, border-to-border.
-    points = [
-      { x: srcCx, y: a.y + a.h },
-      { x: dstCx, y: b.y },
-    ];
-    labelX = srcCx;
-    labelY = (a.y + a.h + b.y) / 2;
   } else {
-    // Orthogonal elbow through the inter-rank corridor.
-    const corridorY = (a.y + a.h + b.y) / 2;
-    const src: Pt = { x: srcCx, y: a.y + a.h };
-    const dst: Pt = { x: dstCx, y: b.y };
-    points = elbowPath(src, dst, corridorY);
-    const anchor = labelAnchor(points);
+    // TB flow: src exits bottom, dst enters top. LR flow: src exits right,
+    // dst enters left. Both are facing sides → routeEdge picks straight/L/Z.
+    const isLR = direction === 'LR';
+    const srcSide: Side = isLR ? 'right' : 'bottom';
+    const dstSide: Side = isLR ? 'left' : 'top';
+    const srcPort: Port = {
+      pt: isLR ? { x: a.x + a.w, y: a.y + a.h / 2 } : { x: srcCx, y: a.y + a.h },
+      side: srcSide,
+      rect: a,
+    };
+    const dstPort: Port = {
+      pt: isLR ? { x: b.x, y: b.y + b.h / 2 } : { x: dstCx, y: b.y },
+      side: dstSide,
+      rect: b,
+    };
+    const ctx: RouteCtx = { obstacles: [], srcId: edge.from, dstId: edge.to };
+    points = routeEdge(srcPort, dstPort, ctx);
+    const anchor = longestSegment(points);
     labelX = anchor.x;
     labelY = anchor.y - 6;
   }
@@ -247,4 +275,21 @@ function routeEdge(
   return { edge, points, labelX, labelY, labelW, isBack };
 }
 
+/** Midpoint of the longest segment in a polyline — label anchor. */
+function longestSegment(points: Pt[]): Pt {
+  if (points.length === 1) return points[0]!;
+  let best = 0, bestLen = -1;
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i]!, b = points[i + 1]!;
+    const len = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
+    if (len > bestLen) { bestLen = len; best = i; }
+  }
+  const a = points[best]!, b = points[best + 1]!;
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+
 export { round };
+
+// Keep JETTY/ALIGN_TOL referenced (imported for the grammar but the values
+// are used inside routeEdge; this prevents unused-import lints under strict TS).
+void JETTY; void ALIGN_TOL;

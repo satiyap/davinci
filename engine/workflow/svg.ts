@@ -150,10 +150,10 @@ export function renderWorkflow(model: WorkflowModel, themeName = 'default'): str
     body += `<g data-edge="${esc(e.from)}->${esc(e.to)}" data-line="${e.lineNumber}">`;
     body += `<path d="${d}" fill="none" stroke="${color}" stroke-width="1.5"${dash} marker-end="url(#${markerId})"/>`;
     if (e.label) {
-      const haloW = er.labelW;
-      const haloH = 16;
-      body += `<rect x="${round(er.labelX - haloW / 2)}" y="${round(er.labelY - haloH / 2)}" width="${round(haloW)}" height="${haloH}" fill="${theme.background}" opacity="0.92"/>`;
-      body += `<text x="${round(er.labelX)}" y="${round(er.labelY + 4)}" font-family="${FONT_FAMILY}" font-size="${LABEL_FONT}" font-weight="${EDGE_LABEL.weight}" fill="${EDGE_LABEL.fill}" text-anchor="middle">${esc(e.label)}</text>`;
+      // R4: halo via double text (stroke underlay + fill on top). No rect.
+      const ly = round(er.labelY + 4);
+      body += `<text x="${round(er.labelX)}" y="${ly}" font-family="${FONT_FAMILY}" font-size="${LABEL_FONT}" font-weight="${EDGE_LABEL.weight}" fill="none" stroke="${theme.background}" stroke-width="3.5" stroke-linejoin="round" text-anchor="middle">${esc(e.label)}</text>`;
+      body += `<text x="${round(er.labelX)}" y="${ly}" font-family="${FONT_FAMILY}" font-size="${LABEL_FONT}" font-weight="${EDGE_LABEL.weight}" fill="${EDGE_LABEL.fill}" text-anchor="middle">${esc(e.label)}</text>`;
     }
     body += '</g>';
   }

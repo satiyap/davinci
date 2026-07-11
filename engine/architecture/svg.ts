@@ -78,13 +78,16 @@ function paintShape(node: ArchNode, r: ArchNodeRect, stroke: string, fill: strin
   switch (node.kind) {
     case 'person':
     case 'actor': {
-      // head + shoulders figure, label below
-      const headR = 9;
-      const headCx = x + w / 2;
-      const headCy = y + headR + 4;
-      const shouldersY = headCy + headR + 4;
-      return `<circle cx="${round(headCx)}" cy="${round(headCy)}" r="${headR}" ${common}/>` +
-        `<path d="M ${round(x + 14)},${round(y + h - 18)} Q ${round(headCx)},${round(shouldersY - 6)} ${round(x + w - 14)},${round(y + h - 18)}" fill="none" stroke="${stroke}" stroke-width="${sw}"/>`;
+      // R5: mockup figure — head circle over a filled, closed shoulders path.
+      // Figure block = 44x44 above the label (matches the mockup's Customer).
+      const cx = x + w / 2;
+      const headR = 13;
+      const headCy = y + 13;
+      // Shoulders: closed quadratic curve, filled with the node fill.
+      const sx = cx - 22;
+      const sy = y + 44;
+      return `<circle cx="${round(cx)}" cy="${round(headCy)}" r="${headR}" ${common}/>` +
+        `<path d="M ${round(sx)},${round(sy)} q 0 -24 22 -24 q 22 0 22 24 z" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
     }
     case 'database':
     case 'cache': {
@@ -196,8 +199,10 @@ export function renderArchitecture(model: ArchitectureModel, themeName = 'defaul
     body += `<g data-edge="${esc(e.from)}->${esc(e.to)}" data-line="${e.lineNumber}">`;
     body += `<path d="${d}" fill="none" stroke="${color}" stroke-width="1.5"${dash} marker-end="url(#${markerEndId})"${markerStart}/>`;
     if (e.label) {
-      body += `<rect x="${round(er.labelX - er.labelW / 2)}" y="${round(er.labelY - 8)}" width="${round(er.labelW)}" height="16" fill="${theme.background}" opacity="0.92"/>`;
-      body += `<text x="${round(er.labelX)}" y="${round(er.labelY + 4)}" font-family="${FONT_FAMILY}" font-size="${LABEL_FONT}" font-weight="${EDGE_LABEL.weight}" fill="${EDGE_LABEL.fill}" text-anchor="middle">${esc(e.label)}</text>`;
+      // R4: halo via double text (stroke underlay + fill on top). No rect.
+      const ly = round(er.labelY + 4);
+      body += `<text x="${round(er.labelX)}" y="${ly}" font-family="${FONT_FAMILY}" font-size="${LABEL_FONT}" font-weight="${EDGE_LABEL.weight}" fill="none" stroke="${theme.background}" stroke-width="3.5" stroke-linejoin="round" text-anchor="middle">${esc(e.label)}</text>`;
+      body += `<text x="${round(er.labelX)}" y="${ly}" font-family="${FONT_FAMILY}" font-size="${LABEL_FONT}" font-weight="${EDGE_LABEL.weight}" fill="${EDGE_LABEL.fill}" text-anchor="middle">${esc(e.label)}</text>`;
     }
     body += '</g>';
   }

@@ -17,7 +17,11 @@ import type { ArrangeConstraints, ArrangeOptions, ArrangeResult } from '../graph
 import { arrange } from '../graph/arrange';
 import { getTheme } from '../themes';
 import { maxLineWidth } from '../core/text';
-import { buildPath, round, labelHaloWidth, type Pt } from '../graph/route';
+import {
+  buildPath, round, labelHaloWidth, routeEdge,
+  hClear, vClear, segIntersectsBox, obstacleInflate, isVertSide, NUDGE_PITCH, JETTY, clearLabelAnchor,
+  type Pt, type Port, type Side, type RouteCtx,
+} from '../graph/route';
 
 const NODE_FONT = 13;
 const STEREO_FONT = 8.5;
@@ -355,8 +359,6 @@ function getThemeLayers(themeName?: string): Record<string, LayerStyle> {
   return getTheme(themeName ?? 'default').layers ?? {};
 }
 
-type Side = 'top' | 'bottom' | 'left' | 'right';
-
 /** Which sides of source/target an edge attaches to, from their centers. */
 function sidesFor(a: ArchNodeRect, b: ArchNodeRect): { srcSide: Side; dstSide: Side } {
   const acx = a.x + a.w / 2, acy = a.y + a.h / 2;
@@ -368,7 +370,6 @@ function sidesFor(a: ArchNodeRect, b: ArchNodeRect): { srcSide: Side; dstSide: S
   return dy >= 0 ? { srcSide: 'bottom', dstSide: 'top' } : { srcSide: 'top', dstSide: 'bottom' };
 }
 
-const isVertical = (s: Side) => s === 'left' || s === 'right';
 
 /**
  * Batch edge router (H4). Three cooperating passes:
@@ -398,7 +399,7 @@ function routeArchEdges(edges: ArchEdge[], nodeRects: Map<string, ArchNodeRect>)
   const groups = new Map<string, Endpoint[]>();
   const perp = (r: ArchNodeRect, vert: boolean) => (vert ? r.y + r.h / 2 : r.x + r.w / 2);
   for (const m of metas) {
-    const vSrc = isVertical(m.srcSide), vDst = isVertical(m.dstSide);
+    const vSrc = isVertSide(m.srcSide), vDst = isVertSide(m.dstSide);
     const push = (which: 'src' | 'dst', node: ArchNodeRect, side: Side, far: ArchNodeRect, vert: boolean) => {
       const key = `${which === 'src' ? m.e.from : m.e.to}:${side}`;
       if (!groups.has(key)) groups.set(key, []);
@@ -409,7 +410,7 @@ function routeArchEdges(edges: ArchEdge[], nodeRects: Map<string, ArchNodeRect>)
   }
   for (const eps of groups.values()) {
     eps.sort((p, q) => p.farPerp - q.farPerp || (p.meta.e.from + p.meta.e.to).localeCompare(q.meta.e.from + q.meta.e.to));
-    const vert = isVertical(eps[0]!.side);
+    const vert = isVertSide(eps[0]!.side);
     const node = eps[0]!.node;
     const length = vert ? node.h : node.w;
     const origin = vert ? node.y : node.x;
@@ -422,17 +423,24 @@ function routeArchEdges(edges: ArchEdge[], nodeRects: Map<string, ArchNodeRect>)
     });
   }
 
-  // Build initial routes with the fanned-out ports, choosing an elbow turn that
-  // clears node boxes where possible (H4.2).
+  // Build initial routes with the fanned-out ports via the R1 route grammar
+  // (straight → L → Z → U/C with obstacle awareness).
   const allRects = [...nodeRects.values()];
   const routes: ArchEdgeRoute[] = [];
   for (const m of metas) {
-    const src = portPoint(m.a, m.srcSide, m.srcPos);
-    const dst = portPoint(m.b, m.dstSide, m.dstPos);
-    const blockers = allRects.filter((r) => r.id !== m.e.from && r.id !== m.e.to);
-    const points = routeClear(m.srcSide, src, dst, blockers);
+    const srcPort: Port = { pt: portPoint(m.a, m.srcSide, m.srcPos), side: m.srcSide, rect: m.a };
+    const dstPort: Port = { pt: portPoint(m.b, m.dstSide, m.dstPos), side: m.dstSide, rect: m.b };
+    const ctx: RouteCtx = { obstacles: allRects, srcId: m.e.from, dstId: m.e.to };
+    const points = routeEdge(srcPort, dstPort, ctx);
     routes.push(makeRoute(m.e, points));
   }
+
+  // R3 — approach rails. For k >= 2 edges sharing a node side, align the
+  // near-terminal bend on a shared rail at JETTY from the border so the last
+  // (or first) segments form parallel teeth of equal length. Only adjusts
+  // 4-point Z routes whose channel can move to the rail without crossing an
+  // obstacle; skips routes that would violate clearance.
+  applyApproachRails(routes, metas, allRects);
 
   // Sub-item 1 — parallel-run offsets. A 4-point elbow has a mid-corridor: the
   // vertical segment at x=midX (for horizontal routes) or the horizontal
@@ -441,108 +449,24 @@ function routeArchEdges(edges: ArchEdge[], nodeRects: Map<string, ArchNodeRect>)
   // 10px apart, keeping the label (anchored to the longest segment) with it.
   offsetParallelRuns(routes);
 
-  // Sub-item 2 — obstacle avoidance is folded into routeClear above; a final
+  // Sub-item 2 — obstacle avoidance is folded into routeEdge above; a final
   // sweep catches any segment that a parallel-run offset nudged into a box.
   for (let i = 0; i < routes.length; i++) {
     const m = metas[i]!;
     avoidObstacles(routes[i]!, allRects, m.a, m.b);
   }
+
+  // R4.3 — clear-interval label placement. After all routing is done, recompute
+  // each label's anchor to avoid edge-edge intersections where a clear interval
+  // exists on the label's segment.
+  const allPts = routes.map((r) => r.points);
+  for (const r of routes) {
+    if (!r.edge.label || r.labelW <= 0) continue;
+    const anchor = clearLabelAnchor(r.points, allPts, r.labelW);
+    r.labelX = anchor.x;
+    r.labelY = anchor.y - 6;
+  }
   return routes;
-}
-
-/**
- * Route src→dst as an orthogonal path that clears node boxes (H4.2). Tries, in
- * order: a straight segment (aligned ports); a single-bend L; a two-bend elbow
- * whose turn coordinate scans clear channels between box columns/rows, nearest
- * to the midpoint first. Falls back to the plain mid elbow if nothing is clear
- * (a later avoidObstacles pass and the crossing metric handle the remainder).
- */
-function routeClear(srcSide: Side, src: Pt, dst: Pt, boxes: ArchNodeRect[]): Pt[] {
-  const vertPort = isVertical(srcSide); // left/right port → first run is horizontal
-  // Aligned: a straight segment.
-  if (vertPort && Math.abs(src.y - dst.y) <= 0.5 && hClear(src.y, src.x, dst.x, boxes)) return [src, dst];
-  if (!vertPort && Math.abs(src.x - dst.x) <= 0.5 && vClear(src.x, src.y, dst.y, boxes)) return [src, dst];
-
-  if (vertPort) {
-    // Horizontal-first: turn at some x between the ports.
-    const cands = channelXs(src, dst, boxes);
-    for (const x of cands) {
-      if (hClear(src.y, src.x, x, boxes) && vClear(x, src.y, dst.y, boxes) && hClear(dst.y, x, dst.x, boxes)) {
-        return dedupe([src, { x, y: src.y }, { x, y: dst.y }, dst]);
-      }
-    }
-    // No clear turn column (an obstacle spans the whole middle, e.g. a skip
-    // edge over an intervening rank). Route through a clear horizontal channel:
-    // drop from src to a gap row, run across, rise into dst.
-    for (const y of channelYs(src, dst, boxes)) {
-      if (vClear(src.x, src.y, y, boxes) && hClear(y, src.x, dst.x, boxes) && vClear(dst.x, y, dst.y, boxes)) {
-        return dedupe([src, { x: src.x, y }, { x: dst.x, y }, dst]);
-      }
-    }
-    const midX = (src.x + dst.x) / 2;
-    return dedupe([src, { x: midX, y: src.y }, { x: midX, y: dst.y }, dst]);
-  }
-  // Vertical-first: turn at some y between the ports.
-  const cands = channelYs(src, dst, boxes);
-  for (const y of cands) {
-    if (vClear(src.x, src.y, y, boxes) && hClear(y, src.x, dst.x, boxes) && vClear(dst.x, y, dst.y, boxes)) {
-      return dedupe([src, { x: src.x, y }, { x: dst.x, y }, dst]);
-    }
-  }
-  // No clear turn row: route through a clear vertical channel.
-  for (const x of channelXs(src, dst, boxes)) {
-    if (hClear(src.y, src.x, x, boxes) && vClear(x, src.y, dst.y, boxes) && hClear(dst.y, x, dst.x, boxes)) {
-      return dedupe([src, { x, y: src.y }, { x, y: dst.y }, dst]);
-    }
-  }
-  const midY = (src.y + dst.y) / 2;
-  return dedupe([src, { x: src.x, y: midY }, { x: dst.x, y: midY }, dst]);
-}
-
-/** Drop consecutive duplicate/collinear points from a polyline. */
-function dedupe(points: Pt[]): Pt[] {
-  const out: Pt[] = [];
-  for (const p of points) {
-    const last = out[out.length - 1];
-    if (last && Math.abs(last.x - p.x) < 0.5 && Math.abs(last.y - p.y) < 0.5) continue;
-    out.push(p);
-  }
-  return out.length >= 2 ? out : points;
-}
-
-/** Candidate vertical-channel x's (turn columns), nearest to the midpoint first. */
-function channelXs(src: Pt, dst: Pt, boxes: ArchNodeRect[]): number[] {
-  const mid = (src.x + dst.x) / 2;
-  const set = new Set<number>([mid]);
-  for (const r of boxes) { const M = inf(r) + 2; set.add(r.x - M); set.add(r.x + r.w + M); }
-  const lo = Math.min(src.x, dst.x) - 1, hi = Math.max(src.x, dst.x) + 1;
-  return [...set].filter((x) => x >= lo && x <= hi).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
-}
-/** Candidate horizontal-channel y's (turn rows). Includes gap rows past every
- *  box (not just between the ports) so skip edges can escape to a clear lane. */
-function channelYs(src: Pt, dst: Pt, boxes: ArchNodeRect[]): number[] {
-  const mid = (src.y + dst.y) / 2;
-  const set = new Set<number>([mid]);
-  for (const r of boxes) { const M = inf(r) + 2; set.add(r.y - M); set.add(r.y + r.h + M); }
-  return [...set].sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
-}
-
-const INFLATE = 8;
-
-/** Obstacle inflation for a rect: base 8px, plus 16px for person/actor so
- *  routed edges keep a respectful margin around a person figure (H6.2). */
-function inf(r: ArchNodeRect): number {
-  return INFLATE + (r.clearance ?? 0);
-}
-
-/** Does segment p→q intersect the axis-aligned box (inflated)? */
-function segIntersectsBox(p: Pt, q: Pt, r: ArchNodeRect): boolean {
-  const m = inf(r);
-  const x0 = r.x - m, y0 = r.y - m, x1 = r.x + r.w + m, y1 = r.y + r.h + m;
-  const minX = Math.min(p.x, q.x), maxX = Math.max(p.x, q.x);
-  const minY = Math.min(p.y, q.y), maxY = Math.max(p.y, q.y);
-  if (maxX < x0 || minX > x1 || maxY < y0 || minY > y1) return false;
-  return maxX > x0 && minX < x1 && maxY > y0 && minY < y1;
 }
 
 /**
@@ -574,25 +498,6 @@ function avoidObstacles(route: ArchEdgeRoute, obstacles: ArchNodeRect[], a: Arch
   if (detours > 0) reanchorLabel(route);
 }
 
-/** Is the horizontal span [x0,x1] at height y clear of every box? */
-function hClear(y: number, x0: number, x1: number, boxes: ArchNodeRect[]): boolean {
-  const lo = Math.min(x0, x1), hi = Math.max(x0, x1);
-  for (const r of boxes) {
-    const m = inf(r);
-    if (y > r.y - m && y < r.y + r.h + m && hi > r.x - m && lo < r.x + r.w + m) return false;
-  }
-  return true;
-}
-/** Is the vertical span [y0,y1] at x clear of every box? */
-function vClear(x: number, y0: number, y1: number, boxes: ArchNodeRect[]): boolean {
-  const lo = Math.min(y0, y1), hi = Math.max(y0, y1);
-  for (const r of boxes) {
-    const m = inf(r);
-    if (x > r.x - m && x < r.x + r.w + m && hi > r.y - m && lo < r.y + r.h + m) return false;
-  }
-  return true;
-}
-
 /**
  * Two waypoints that reroute orthogonal segment p→q to a channel that is clear
  * across the whole span. Candidate channels are just past the top/bottom (or
@@ -603,7 +508,7 @@ function channelDetour(p: Pt, q: Pt, boxes: ArchNodeRect[]): Pt[] | null {
   if (Math.abs(p.y - q.y) < 0.5) {
     const hits = boxes.filter((r) => segIntersectsBox(p, q, r));
     const cands: number[] = [];
-    for (const r of hits) { const M = inf(r) + 2; cands.push(r.y - M); cands.push(r.y + r.h + M); }
+    for (const r of hits) { const M = obstacleInflate(r) + 2; cands.push(r.y - M); cands.push(r.y + r.h + M); }
     cands.sort((u, v) => Math.abs(u - p.y) - Math.abs(v - p.y));
     for (const y of cands) {
       if (hClear(y, p.x, q.x, boxes) && vClear(p.x, p.y, y, boxes) && vClear(q.x, q.y, y, boxes)) {
@@ -615,7 +520,7 @@ function channelDetour(p: Pt, q: Pt, boxes: ArchNodeRect[]): Pt[] | null {
   if (Math.abs(p.x - q.x) < 0.5) {
     const hits = boxes.filter((r) => segIntersectsBox(p, q, r));
     const cands: number[] = [];
-    for (const r of hits) { const M = inf(r) + 2; cands.push(r.x - M); cands.push(r.x + r.w + M); }
+    for (const r of hits) { const M = obstacleInflate(r) + 2; cands.push(r.x - M); cands.push(r.x + r.w + M); }
     cands.sort((u, v) => Math.abs(u - p.x) - Math.abs(v - p.x));
     for (const x of cands) {
       if (vClear(x, p.y, q.y, boxes) && hClear(p.y, p.x, x, boxes) && hClear(q.y, q.x, x, boxes)) {
@@ -625,6 +530,86 @@ function channelDetour(p: Pt, q: Pt, boxes: ArchNodeRect[]): Pt[] | null {
     return null;
   }
   return null;
+}
+
+/** R3 — Align near-terminal bends of fan-group edges on a shared approach rail
+ *  at JETTY from the border. For each (nodeId, side) group with k >= 2 edges,
+ *  move the channel coordinate of 4-point Z routes so the terminal stub is
+ *  exactly JETTY. Skips routes where the rail channel would cross an obstacle
+ *  or where the other stub would fall below JETTY. */
+function applyApproachRails(
+  routes: ArchEdgeRoute[],
+  metas: { e: ArchEdge; a: ArchNodeRect; b: ArchNodeRect; srcSide: Side; dstSide: Side; srcPos: number; dstPos: number }[],
+  allRects: ArchNodeRect[],
+): void {
+  // Map routes to their meta by edge from->to.
+  const metaByKey = new Map(metas.map((m) => [`${m.e.from}->${m.e.to}`, m]));
+  // Build fan groups: (nodeId:side) -> list of route indices + which end.
+  interface FanMember { route: ArchEdgeRoute; which: 'src' | 'dst'; side: Side; rect: ArchNodeRect; }
+  const groups = new Map<string, FanMember[]>();
+  for (const r of routes) {
+    const m = metaByKey.get(`${r.edge.from}->${r.edge.to}`);
+    if (!m) continue;
+    const sk = `${m.e.from}:${m.srcSide}`;
+    const dk = `${m.e.to}:${m.dstSide}`;
+    if (!groups.has(sk)) groups.set(sk, []);
+    groups.get(sk)!.push({ route: r, which: 'src', side: m.srcSide, rect: m.a });
+    if (!groups.has(dk)) groups.set(dk, []);
+    groups.get(dk)!.push({ route: r, which: 'dst', side: m.dstSide, rect: m.b });
+  }
+
+  for (const members of groups.values()) {
+    if (members.length < 2) continue;
+    const side = members[0]!.side;
+    const rect = members[0]!.rect;
+    const vert = isVertSide(side);
+    // Approach rail coordinate: JETTY beyond the border on the approach side.
+    let rail: number;
+    switch (side) {
+      case 'left':   rail = rect.x - JETTY; break;
+      case 'right':  rail = rect.x + rect.w + JETTY; break;
+      case 'top':    rail = rect.y - JETTY; break;
+      case 'bottom': rail = rect.y + rect.h + JETTY; break;
+    }
+    for (const mem of members) {
+      const pts = mem.route.points;
+      if (pts.length !== 4) continue; // only Z routes
+      // Identify the channel coordinate (the shared x or y of the two bends).
+      const isVerticalChannel = Math.abs(pts[1]!.x - pts[2]!.x) < 0.5;
+      // The channel must be perpendicular to the side:
+      // vertical side -> vertical channel (x), horizontal side -> horizontal channel (y).
+      if (vert !== isVerticalChannel) continue;
+      // The terminal stub: distance from the port to the near bend.
+      const portPt = mem.which === 'src' ? pts[0]! : pts[3]!;
+      const nearBend = mem.which === 'src' ? pts[1]! : pts[2]!;
+      const stub = vert ? Math.abs(nearBend.x - portPt.x) : Math.abs(nearBend.y - portPt.y);
+      // Only adjust if the current stub is > JETTY (don't shorten an already-short stub).
+      if (stub <= JETTY + 0.5) continue;
+      // Check the other stub won't go below JETTY.
+      const farPort = mem.which === 'src' ? pts[3]! : pts[0]!;
+      const farBend = mem.which === 'src' ? pts[2]! : pts[1]!;
+      const farStub = vert ? Math.abs(farBend.x - farPort.x) : Math.abs(farBend.y - farPort.y);
+      const newFarStub = farStub + (stub - JETTY); // the gap gained goes to the far stub
+      void newFarStub; // far stub only grows, so it stays >= JETTY
+      // Check clearance: the new channel must be clear.
+      const obs = allRects.filter((r) => r.id !== mem.route.edge.from && r.id !== mem.route.edge.to);
+      const s = pts[0]!, d = pts[3]!;
+      let clear: boolean;
+      if (vert) {
+        clear = hClear(s.y, s.x, rail, obs) && vClear(rail, s.y, d.y, obs) && hClear(d.y, rail, d.x, obs);
+      } else {
+        clear = vClear(s.x, s.y, rail, obs) && hClear(rail, s.x, d.x, obs) && vClear(d.x, rail, d.y, obs);
+      }
+      if (!clear) continue;
+      // Apply the rail coordinate to both bends.
+      if (vert) {
+        pts[1]!.x = rail; pts[2]!.x = rail;
+      } else {
+        pts[1]!.y = rail; pts[2]!.y = rail;
+      }
+      reanchorLabel(mem.route);
+    }
+  }
 }
 
 /** Round a coordinate to a 10px bucket for grouping near-collinear corridors. */
@@ -647,19 +632,38 @@ function offsetParallelRuns(routes: ArchEdgeRoute[]): void {
     if (!byTrack.has(key)) byTrack.set(key, []);
     byTrack.get(key)!.push({ route: r, vertical, key });
   }
-  const PITCH = 10;
+  const PITCH = NUDGE_PITCH;
   for (const members of byTrack.values()) {
     if (members.length < 2) continue;
-    // Deterministic order: by the endpoints' string key.
-    members.sort((a, b) =>
-      (a.route.edge.from + a.route.edge.to).localeCompare(b.route.edge.from + b.route.edge.to));
+    // R2: sort by the far endpoint's perpendicular coordinate so nudging
+    // creates a visually consistent fan. Tie-break: declaration order (route
+    // index = the order edges appear in the DSL).
+    const routeIndex = new Map(members.map((m, idx) => [m.route, idx]));
+    members.sort((a, b) => {
+      const ap = a.route.points, bp = b.route.points;
+      const aPerp = a.vertical ? (ap[0]!.y + ap[3]!.y) / 2 : (ap[0]!.x + ap[3]!.x) / 2;
+      const bPerp = b.vertical ? (bp[0]!.y + bp[3]!.y) / 2 : (bp[0]!.x + bp[3]!.x) / 2;
+      if (Math.abs(aPerp - bPerp) > 1) return aPerp - bPerp;
+      return routeIndex.get(a.route)! - routeIndex.get(b.route)!;
+    });
     const n = members.length;
     members.forEach((c, i) => {
       const delta = (i - (n - 1) / 2) * PITCH;
       if (delta === 0) return;
-      const [, p1, p2] = c.route.points;
-      if (c.vertical) { p1!.x += delta; p2!.x += delta; }
-      else { p1!.y += delta; p2!.y += delta; }
+      const pts = c.route.points;
+      const p0 = pts[0]!, p1 = pts[1]!, p3 = pts[pts.length - 1]!;
+      // R2: terminal stubs never nudge — skip if the delta would make a
+      // terminal stub < JETTY (the approach rail set stubs to JETTY; don't
+      // erode them).
+      const newFirstStub = c.vertical
+        ? Math.abs(p1.x + delta - p0.x)
+        : Math.abs(p1.y + delta - p0.y);
+      const newLastStub = c.vertical
+        ? Math.abs(p3.x - (pts[pts.length - 2]!.x + delta))
+        : Math.abs(p3.y - (pts[pts.length - 2]!.y + delta));
+      if (newFirstStub < JETTY || newLastStub < JETTY) return;
+      if (c.vertical) { p1.x += delta; pts[2]!.x += delta; }
+      else { p1.y += delta; pts[2]!.y += delta; }
       // Re-anchor the label onto the (possibly shifted) longest segment.
       reanchorLabel(c.route);
     });
