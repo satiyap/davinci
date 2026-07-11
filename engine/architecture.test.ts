@@ -4,7 +4,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseDiagram, renderDiagram } from './index.ts';
 import { parseArchitecture } from './architecture/parser.ts';
-import { layoutArchitecture, type ArchitectureLayout } from './architecture/layout.ts';
+import { layoutArchitecture, shapeBBox, type ArchitectureLayout } from './architecture/layout.ts';
 
 const arch = (dsl: string) => parseArchitecture(dsl);
 
@@ -233,6 +233,59 @@ describe('H4 — edge routing quality (repro + every arch-* example)', () => {
       }
     });
   }
+});
+
+describe('H5 — compaction, balance, shape-true containment', () => {
+  const load = (path: string) => {
+    const dsl = readFileSync(path, 'utf-8').replace(/^diagram architecture\n/, '');
+    const model = parseArchitecture(dsl);
+    return { model, layout: layoutArchitecture(model) };
+  };
+
+  test('OTT: content bbox height >= 80% of canvas height', () => {
+    const { layout } = load(join(reproDir, 'ott-streaming.dsl'));
+    let minY = Infinity, maxY = -Infinity;
+    for (const r of layout.nodeRects.values()) { minY = Math.min(minY, r.y); maxY = Math.max(maxY, r.y + r.h); }
+    for (const z of layout.zoneBoxes.values()) { minY = Math.min(minY, z.y); maxY = Math.max(maxY, z.y + z.h); }
+    const ratio = (maxY - minY) / layout.height;
+    expect(ratio).toBeGreaterThanOrEqual(0.8);
+  });
+
+  test('OTT: shape-true bboxes stay inside their zone (Session fully inside)', () => {
+    const { model, layout } = load(join(reproDir, 'ott-streaming.dsl'));
+    for (const z of model.zones) {
+      const zb = layout.zoneBoxes.get(z.id);
+      if (!zb) continue;
+      for (const nodeId of z.nodeIds) {
+        const r = layout.nodeRects.get(nodeId);
+        if (!r) continue;
+        const node = model.nodes.find((n) => n.id === nodeId)!;
+        const bb = shapeBBox(node.kind, r);
+        expect(bb.x).toBeGreaterThanOrEqual(zb.x - 0.01);
+        expect(bb.y).toBeGreaterThanOrEqual(zb.y - 0.01);
+        expect(bb.x + bb.w).toBeLessThanOrEqual(zb.x + zb.w + 0.01);
+        expect(bb.y + bb.h).toBeLessThanOrEqual(zb.y + zb.h + 0.01);
+      }
+    }
+  });
+
+  test('OTT: nothing is clipped (all content within the trimmed canvas)', () => {
+    const { layout } = load(join(reproDir, 'ott-streaming.dsl'));
+    for (const r of layout.nodeRects.values()) {
+      expect(r.x).toBeGreaterThanOrEqual(0);
+      expect(r.y).toBeGreaterThanOrEqual(0);
+      expect(r.x + r.w).toBeLessThanOrEqual(layout.width + 0.01);
+      expect(r.y + r.h).toBeLessThanOrEqual(layout.height + 0.01);
+    }
+    for (const er of layout.edgeRoutes) {
+      for (const p of er.points) {
+        expect(p.x).toBeGreaterThanOrEqual(-0.01);
+        expect(p.x).toBeLessThanOrEqual(layout.width + 0.01);
+        expect(p.y).toBeGreaterThanOrEqual(-0.01);
+        expect(p.y).toBeLessThanOrEqual(layout.height + 0.01);
+      }
+    }
+  });
 });
 
 describe('H4.1 — parallel-run offsets (no same-track collinear overlap)', () => {

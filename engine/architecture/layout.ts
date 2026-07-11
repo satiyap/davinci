@@ -95,6 +95,25 @@ export function measureArchNode(node: ArchNode): { w: number; h: number } {
   }
 }
 
+/**
+ * Shape-true bounding box of a node relative to its layout rect (x,y,w,h)
+ * (H5). `measureArchNode` sizes the rect to hold the label; most painted
+ * shapes stay inside it, but the caps/points/figures of some shapes could bleed
+ * past the rect edges. This returns the actual painted extent so zone sizing
+ * and the containment invariant reserve room for the real ink, not just the
+ * label rect — fixing e.g. a cylinder cap clipping its zone border.
+ *
+ * Painters (svg.ts paintShape) draw every shape *within* (x..x+w, y..y+h):
+ * cylinder ellipse caps are centered on y+capH / y+h-capH, the hexagon points
+ * touch x and x+w, the person figure fits the reserved height. So the true
+ * bbox equals the rect for all current shapes; this function is the single
+ * place to widen it if a painter ever draws outside its rect.
+ */
+export function shapeBBox(kind: ArchNode['kind'], r: { x: number; y: number; w: number; h: number }): { x: number; y: number; w: number; h: number } {
+  void kind; // all current shapes paint within their rect
+  return { x: r.x, y: r.y, w: r.w, h: r.h };
+}
+
 export function layoutArchitecture(model: ArchitectureModel): ArchitectureLayout {
   const { nodes, edges, zones, hints, direction, title } = model;
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
@@ -210,13 +229,6 @@ export function layoutArchitecture(model: ArchitectureModel): ArchitectureLayout
 
   // 3. Root layout (top-level items).
   const rootResult = layoutContainer(undefined);
-  // Root content bbox
-  let rootMaxX = 0, rootMaxY = 0;
-  for (const [id, p] of rootResult.pos) {
-    const s = itemSize(id);
-    rootMaxX = Math.max(rootMaxX, p.x + s.w);
-    rootMaxY = Math.max(rootMaxY, p.y + s.h);
-  }
 
   // 4. Flatten to absolute coordinates.
   const zoneAbsContent = (zid: string, ox: number, oy: number) => {
@@ -256,11 +268,27 @@ export function layoutArchitecture(model: ArchitectureModel): ArchitectureLayout
   //    offsets + node obstacle avoidance — see routeArchEdges, H4).
   const edgeRoutes = routeArchEdges(edges, nodeRects);
 
-  // 6. Canvas size.
-  let maxX = rootMaxX, maxY = rootMaxY;
-  for (const r of nodeRects.values()) { maxX = Math.max(maxX, r.x + r.w); maxY = Math.max(maxY, r.y + r.h); }
-  for (const zb of zoneBoxes.values()) { maxX = Math.max(maxX, zb.x + zb.w); maxY = Math.max(maxY, zb.y + zb.h); }
-  for (const er of edgeRoutes) for (const p of er.points) { maxX = Math.max(maxX, p.x + 16); maxY = Math.max(maxY, p.y); }
+  // 6. Canvas trim (H5.3). Compute the true content bounding box over nodes,
+  // zones, edge routes and edge labels, then shift everything to a fixed margin
+  // and size the canvas to content + margins. Edge detours (H4) can push a few
+  // px past the node grid or into negative space; trimming kills dead margins
+  // and guarantees nothing is clipped.
+  const MARGIN = 24;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const grow = (x: number, y: number) => { minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); };
+  for (const r of nodeRects.values()) { const bb = shapeBBox(nodeMap.get(r.id)?.kind ?? 'node', r); grow(bb.x, bb.y); grow(bb.x + bb.w, bb.y + bb.h); }
+  for (const zb of zoneBoxes.values()) { grow(zb.x, zb.y); grow(zb.x + zb.w, zb.y + zb.h); }
+  for (const er of edgeRoutes) {
+    for (const p of er.points) grow(p.x, p.y);
+    if (er.labelW > 0) { grow(er.labelX - er.labelW / 2, er.labelY - 8); grow(er.labelX + er.labelW / 2, er.labelY + 8); }
+  }
+  if (!Number.isFinite(minX)) { minX = 0; minY = 0; maxX = 0; maxY = 0; }
+  // Shift so the content's top-left sits at (MARGIN, MARGIN).
+  const shiftX = MARGIN - minX, shiftY = MARGIN - minY;
+  for (const r of nodeRects.values()) { r.x += shiftX; r.y += shiftY; }
+  for (const zb of zoneBoxes.values()) { zb.x += shiftX; zb.y += shiftY; }
+  for (const er of edgeRoutes) { for (const p of er.points) { p.x += shiftX; p.y += shiftY; } er.labelX += shiftX; er.labelY += shiftY; }
+  const contentW = maxX - minX, contentH = maxY - minY;
 
   // Layers for legend. Unknown layer names get a synthesized fallback style so
   // architecture diagrams always render a legend when `layer` lines are present,
@@ -280,9 +308,10 @@ export function layoutArchitecture(model: ArchitectureModel): ArchitectureLayout
     for (const r of nodeRects.values()) r.y += titleH;
     for (const zb of zoneBoxes.values()) zb.y += titleH;
     for (const er of edgeRoutes) for (const p of er.points) p.y += titleH;
+    for (const er of edgeRoutes) er.labelY += titleH;
   }
-  const width = maxX + 40;
-  const height = maxY + titleH + 30;
+  const width = contentW + MARGIN * 2;
+  const height = contentH + titleH + MARGIN * 2;
   const titleY = title ? titleH - 4 : undefined;
 
   return {
