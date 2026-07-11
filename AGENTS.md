@@ -6,18 +6,25 @@ here only.
 
 ## What this repo is
 
-Davinci is a sequence-diagram tool: a plain-text DSL → SVG/PNG. There is
+Davinci is a diagramming tool: a plain-text DSL → SVG/PNG for **sequence**, **workflow**,
+and **architecture** diagrams. There is
 **one engine** and **two front-ends** over it. The whole architecture exists so a
 DSL feature is written once and both front-ends get it.
 
 ```
 (repo root)
 ├── engine/                 the ONE engine — TS, zero runtime deps, no DOM
+│   ├── sequence/        sequence diagram parse/layout/render
+│   ├── workflow/        workflow (flowchart) parse/layout/render
+│   ├── architecture/    architecture (zones) parse/layout/render
+│   ├── graph/           shared auto-arrange pipeline + DAG primitives
+│   ├── icons/           icon pack registry + AWS core pack (data)
+│   └── core/            shared lexer/text/diagnostics/legend
 ├── web/                    Vue 3 + Vite app; imports @davinci/engine, runs in-browser
 ├── cli/                    thin CLI; imports the engine, compiles to one binary via bun
 ├── examples/               shared DSL corpus (used by tests and the web app)
 ├── docs/dsl-reference.md   the DSL reference
-└── skills/sequence-diagram/ a pi agent skill that drives the CLI to render diagrams
+└── skills/davinci/        a pi agent skill that drives the CLI to render diagrams
 ```
 
 ## The golden rule
@@ -35,13 +42,20 @@ rasterization), it belongs in a front-end, not the engine.
 
 | File | Responsibility |
 |---|---|
-| `engine/parser.ts` | DSL text → `ParseResult` model |
-| `engine/types.ts` | Shared model types |
-| `engine/layout.ts` | Positions and sizing |
-| `engine/svg.ts` | Assembles the final SVG (the `render` entry point) |
-| `engine/svg-helpers.ts` | SVG primitives (arrows, boxes, notes, fragments, …) |
-| `engine/themes.ts` | The six built-in themes |
-| `engine/index.ts` | Public API barrel: `parse`, `render`, `calculateLayout`, `getTheme`, types |
+| `engine/sequence/parser.ts` | Sequence DSL text → `ParseResult` model |
+| `engine/sequence/layout.ts` | Sequence positions and sizing |
+| `engine/sequence/svg.ts` | Sequence SVG assembly (the `render` entry point) |
+| `engine/sequence/svg-helpers.ts` | Sequence SVG primitives (arrows, boxes, notes, fragments, …) |
+| `engine/workflow/{parser,layout,svg}.ts` | Workflow (flowchart) parse → layout → render |
+| `engine/architecture/{parser,layout,svg}.ts` | Architecture (zones) parse → layout → render |
+| `engine/architecture/zone-presets.ts` | Typed zone style presets (AWS kinds) |
+| `engine/graph/{dag,arrange,route}.ts` | Shared auto-arrange pipeline + DAG primitives + edge routing |
+| `engine/icons/{registry,packs/aws-core}.ts` | Icon pack registry + curated AWS core pack (data) |
+| `engine/core/{lexer,text,diagnostics,legend}.ts` | Shared lexer/text/diagnostics/legend helpers |
+| `engine/dispatch.ts` | `detectDiagramType`, `parseDiagram`, `renderDiagram`, `toAst`, `diagramStats` |
+| `engine/types.ts` | Shared model types (sequence + workflow + architecture + dispatch) |
+| `engine/themes.ts` | The six built-in themes (+ workflow/architecture slots) |
+| `engine/index.ts` | Public API barrel: `parse`, `render`, `parseDiagram`, `renderDiagram`, `toAst`, `getTheme`, types |
 
 ## How each front-end consumes the engine
 
@@ -57,7 +71,7 @@ rasterization), it belongs in a front-end, not the engine.
 1. Change the engine in `engine/` — parser/types first, then layout/render.
 2. Add or extend an example in `examples/` that exercises the feature.
 3. Update `docs/dsl-reference.md` and mirror it to
-   `skills/sequence-diagram/references/dsl-reference.md`.
+   `skills/davinci/references/dsl-reference.md`.
 4. Run the checks below. The web app and CLI both pick up the change automatically.
 
 ## Running the checks
@@ -86,7 +100,7 @@ cli/dist/davinci input.dsl -f png -s 2 -o out@2x.png       # retina PNG
 bun cli/src/davinci.ts input.dsl -o output.svg             # SVG, no build
 ```
 
-The `sequence-diagram` skill (`skills/sequence-diagram/SKILL.md`) wraps this for
+The `davinci` skill (`skills/davinci/SKILL.md`) wraps this for
 the pi agent. See `docs/dsl-reference.md` for the full DSL syntax.
 
 ## Repo conventions

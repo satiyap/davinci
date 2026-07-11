@@ -42,7 +42,7 @@ directly. Keep the public surface in `index.ts`.
 
 1. Change the engine in `engine/` — parser/types, then layout/render as needed.
 2. Add or extend an example in `examples/` that exercises the feature.
-3. Update `docs/dsl-reference.md` (and mirror it to `skills/sequence-diagram/references/dsl-reference.md`).
+3. Update `docs/dsl-reference.md` (and mirror it to `skills/davinci/references/dsl-reference.md`).
 4. Run the checks below. That's it — the web app and CLI both pick up the change automatically.
 
 ## Running the checks

@@ -1,0 +1,106 @@
+# Davinci DSL — LLM Reference
+
+Davinci turns a plain-text DSL into SVG/PNG diagrams. Three diagram types share
+one lexical family: `title:`, `theme`, `#` comments, `kind "Name" as Alias`,
+the arrow grammar, and `block ... end` grouping. Declare the type on the first
+meaningful line: `diagram sequence` (default), `diagram workflow`, or
+`diagram architecture`. When omitted, the diagram is a sequence diagram.
+
+CLI: `davinci render in.dsl -o out.svg` · `davinci render in.dsl -f png -s 2 -o out.png`
+· `davinci check in.dsl --json` (validate; exit 2 on errors) · `davinci ast in.dsl`
+(JSON AST) · `davinci icons list aws --json`. stdout is ONLY the artifact; prose
+goes to stderr. Exit codes: 0 ok · 1 usage/IO · 2 parse errors · 3 --strict with
+only warnings.
+
+Themes: default, vivid, corporate, ocean, earth, neon.
+
+# Lexical grammar (all types)
+
+- `#` starts a comment line. Blank lines ignored.
+- `title: <text>` (or `title <text>`). `\n` = real newline.
+- `theme <name>`.
+- `kind "Display Name" as Alias [#fill] [#border;width;solid|dashed|dotted]`.
+  Node id = alias if present, else the cleaned name. Redeclaration = last wins.
+- Arrows: `->` solid, `-->` dashed, `->>` open head, `-x` cross (abort), `<->`
+  bidirectional. A `#color` token in a label styles the edge. Labels follow `:`.
+- `block ... end` grouping (lane/end lane, zone/end zone, note/end note, fragments).
+
+# Sequence diagrams (diagram sequence)
+
+Participants: `participant`, `actor`, `boundary`, `control`, `entity`,
+`database`, `collections`, `queue`, `rparticipant`. Implicit participants appear
+from messages. Messages: `A -> B: text`. Activation: `activate A` / `deactivate
+A` (or `autoactivate on`). Notes: `note left of A: ...`, `note right of A: ...`,
+`note over A, B: ...`, multiline `note over A\n...\nend note`. Fragments: `alt`
+/`else`/`end`, `opt`, `loop`, `par`/`and`, `break`, `critical`, `ref`. Dividers:
+`== text ==`, `divider`, `divider delay: ...`, `divider tear: ...`. Create/
+destroy: `create participant B`, `destroy B`. Layers: `layer app A, B` +
+`layerstyle "App" as app #2563EB #DBEAFE` (renders a legend). Styling:
+`participantstyle`, `messagestyle`, `lifelinestyle`, `activecolor`.
+
+# Workflow diagrams (diagram workflow)
+
+Flowcharts; layout is edge-driven. Directives: `direction TB` (default) | `LR`.
+
+Node kinds: `start` (pill), `stop` (pill, 3px), `task` (rect), `decision`
+(diamond), `subprocess` (double-border rect), `input`/`output` (parallelogram),
+`wait` (rounded + WAIT tag), `fork`/`join` (bar).
+`task "Validate order" as Validate`.
+
+Edges: `A -> B` (label optional), `A --> B: failed` (dashed), `A -x B: abort`.
+`<->` is meaningless here (warned, rendered as `->`).
+
+Swimlanes: `lane Frontend\n  ...\nend lane` (no nesting).
+
+Arrange hints (never error; bad hints still render): `arrange rank same A, B` ·
+`arrange A before B` · `arrange order A, B, C` · `arrange align A, B` ·
+`arrange spacing 60 40` (rankGap [nodeGap]) · `arrange quality fast|tidy`.
+
+Notes: `note left of Node: ...` / `note right of Node: ...` (over/across degrade
+to right with a warning).
+
+# Architecture diagrams (diagram architecture)
+
+Static structure; layout is edge-driven and recursive (zones as super-nodes).
+Default direction `LR`.
+
+Nodes: `person`, `actor`, `service` («service»), `app` («app»), `gateway`
+(hexagon), `database` (cylinder), `cache` (cylinder, «cache»), `queue` (horizontal
+cylinder), `storage` (folded corner), `function` («fn»), `external` (dashed),
+`node` (generic).
+
+Zones (nestable, max depth 4): `zone "Edge"\n  ...\nend zone`. Typed zones
+(Phase 3): `zone vpc "Prod VPC"` — kinds `aws-cloud`, `region`, `az`, `vpc`,
+`subnet-public`, `subnet-private`, `security-group`, `asg`, `account`.
+
+Icon nodes: `iconpack aws` then `aws.lambda "Fn" as F`, `aws.s3 "Uploads" as S3`,
+`aws.alb "LB" as ALB` (alias). Unknown icons degrade to a generic node with an
+«aws.name» tag. Full manifest: `davinci icons list aws` or docs/icons-aws.md.
+
+Edges: same grammar; labels = protocol/verb. `-->` = async, `<->` allowed
+(arrowheads both ends). Layers: `layer edge Web, GW` + `layerstyle` (legend).
+
+# Diagnostics (stable codes)
+
+DV0001 unknown syntax (with "did you mean" hint) · DV0002 unknown/unsupported
+diagram type · DV1001 edge references undeclared node (auto-created) ·
+DV1002 decision with >1 unlabeled outgoing edge · DV1003 unreachable node ·
+DV1004 start has inbound / stop has outbound · DV2001 `end zone` without open
+zone · DV2002 zone never closed (auto-close) · DV2003 unknown zone kind ·
+DV3001 unknown icon · DV3002 unknown iconpack · DV4001 contradictory arrange
+constraint (later line loses) · DV4002 arrange references unknown id (dropped) ·
+DV4003 align unsatisfiable · DV4004 graph exceeded tidy-tier caps.
+
+# Layout-tuning loop (agents)
+
+Render → `davinci check in.dsl --json` → read `stats.layout` (crossings,
+backEdges, ranks, bends, area) → add an `arrange` hint → re-render. Lower
+`stats.layout.crossings` by adding `arrange order` or `arrange rank same` hints.
+Sequence diagrams omit `stats.layout`.
+
+# Traceability
+
+Every SVG element that corresponds to a DSL line carries `data-line="<n>"`; nodes
+carry `data-id`, edges carry `data-edge="<from>-><to>"`; the root carries
+`data-davinci-type="<type>"`. Map an SVG element back to its source line with
+`data-line`.

@@ -439,7 +439,7 @@ export function render(
     const pos = layout.participantPositions.get(participant.id);
     if (pos) {
       const pLine = participantLineMap.get(participant.id);
-      const wrapOpen = pLine ? `<g data-line="${pLine}" style="cursor:pointer">` : '';
+      const wrapOpen = pLine ? `<g data-id="${participant.id}" data-line="${pLine}" style="cursor:pointer">` : '';
       const wrapClose = pLine ? '</g>' : '';
       // If created mid-diagram, render at creation point instead
       const createIndex = layout.createdAt.get(participant.id);
@@ -492,7 +492,7 @@ export function render(
   const totalHeight = layout.height + legendHeight;
   const finalSvg = bgRect + lifelineSvg + fragmentRenders.join('') + svg + legendSvg;
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${layout.width}" height="${totalHeight}" viewBox="0 ${layout.minY} ${layout.width} ${totalHeight}">
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${layout.width}" height="${totalHeight}" viewBox="0 ${layout.minY} ${layout.width} ${totalHeight}" data-davinci-type="sequence">
 ${defs}
 ${finalSvg}
 </svg>`;

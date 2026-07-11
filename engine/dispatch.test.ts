@@ -5,6 +5,8 @@ import {
   detectDiagramType,
   render,
   parse,
+  toAst,
+  diagramStats,
 } from './index.ts';
 
 describe('detectDiagramType', () => {
@@ -98,5 +100,47 @@ describe('render — back-compatible dispatch', () => {
   test('render accepts a legacy ParseResult unchanged', () => {
     const pr = parse('A -> B: x');
     expect(render(pr).startsWith('<svg')).toBe(true);
+  });
+});
+
+describe('toAst + diagramStats', () => {
+  test('toAst produces a stable plain-JSON object with davinci:1', () => {
+    const m = parseDiagram('diagram workflow\nstart S\nstop X\nS -> X');
+    const ast = toAst(m) as { davinci: number; type: string; model: Record<string, unknown> };
+    expect(ast.davinci).toBe(1);
+    expect(ast.type).toBe('workflow');
+    expect(ast.model.kind).toBe('workflow');
+    // reproducible across two runs (sorted keys)
+    expect(JSON.stringify(ast)).toBe(JSON.stringify(toAst(m)));
+  });
+
+  test('toAst serializes Maps to objects', () => {
+    const m = parseDiagram('participant A\nparticipant B\nA -> B: hi');
+    const ast = toAst(m) as { model: { sequence: { participants: unknown[] } } };
+    expect(Array.isArray(ast.model.sequence.participants)).toBe(true);
+  });
+
+  test('diagramStats for workflow includes layout metrics', () => {
+    const m = parseDiagram('diagram workflow\nstart S\ntask T\nstop X\nS -> T\nT -> X');
+    const stats = diagramStats(m);
+    expect(stats.nodes).toBe(3);
+    expect(stats.edges).toBe(2);
+    expect(stats.layout?.crossings).toBe(0);
+  });
+
+  test('diagramStats for sequence omits layout', () => {
+    const m = parseDiagram('A -> B: hi');
+    const stats = diagramStats(m);
+    expect(stats.layout).toBeUndefined();
+    expect(stats.nodes).toBe(2);
+  });
+});
+
+describe('sequence traceability', () => {
+  test('root carries data-davinci-type=sequence; participants carry data-id', () => {
+    const svg = renderDiagram(parseDiagram('participant Alice\nparticipant Bob\nAlice -> Bob: hi'));
+    expect(svg).toContain('data-davinci-type="sequence"');
+    expect(svg).toContain('data-id="Alice"');
+    expect(svg).toContain('data-line="');
   });
 });

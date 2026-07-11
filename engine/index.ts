@@ -17,7 +17,7 @@ export { themes, getTheme } from './themes';
 export * from './types';
 
 // ——— new: multi-type dispatch ———
-export { detectDiagramType, parseDiagram, renderDiagram } from './dispatch';
+export { detectDiagramType, parseDiagram, renderDiagram, toAst, diagramStats } from './dispatch';
 export { diag, suggestKeyword, editDistance, ErrorCodes } from './core/diagnostics';
 export { resolveIcon, hasIconPack, listIcons, registerIconPack, ICON_ALIASES } from './icons/registry';
 export type { IconPack } from './icons/registry';

@@ -102,12 +102,20 @@ Requires [bun](https://bun.sh) to build. From the repo root:
 
 ```bash
 cd cli && bun install && bun run build      # → cli/dist/davinci (self-contained)
-./dist/davinci input.dsl -o output.svg      # SVG (PNG auto-detected from a .png path)
-./dist/davinci input.dsl -f png -s 2 -o output@2x.png
+./dist/davinci render input.dsl -o output.svg      # SVG (render is the default subcommand)
+./dist/davinci render input.dsl -f png -s 2 -o output@2x.png
+./dist/davinci check  input.dsl --json             # validate (machine-readable)
+./dist/davinci ast    input.dsl                    # JSON AST
+./dist/davinci icons  list aws --json              # icon manifest
 ```
 
 The binary bundles the engine and a WASM rasterizer — nothing else to install to run it. Or
 skip the build and render SVG straight from source: `bun cli/src/davinci.ts in.dsl -o out.svg`.
+
+**Contracts (agents rely on these):** exit codes `0` ok · `1` usage/IO · `2` parse errors ·
+`3` `--strict` with only warnings. **stdout is only ever the artifact** (SVG/PNG/JSON); all
+prose and diagnostics go to stderr. See [`docs/llms.txt`](docs/llms.txt) for a compact,
+LLM-optimized reference covering all three diagram types.
 
 ## Project Structure
 
