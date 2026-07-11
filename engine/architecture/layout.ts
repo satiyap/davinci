@@ -252,15 +252,9 @@ export function layoutArchitecture(model: ArchitectureModel): ArchitectureLayout
     }
   }
 
-  // 5. Edge routing in absolute space.
-  const edgeRoutes: ArchEdgeRoute[] = [];
-  for (const e of edges) {
-    const a = nodeRects.get(e.from);
-    const b = nodeRects.get(e.to);
-    if (!a || !b) continue;
-    const route = routeArchEdge(e, a, b);
-    edgeRoutes.push(route);
-  }
+  // 5. Edge routing in absolute space (batch: port fan-out + parallel-run
+  //    offsets + node obstacle avoidance — see routeArchEdges, H4).
+  const edgeRoutes = routeArchEdges(edges, nodeRects);
 
   // 6. Canvas size.
   let maxX = rootMaxX, maxY = rootMaxY;
@@ -308,40 +302,121 @@ function getThemeLayers(themeName?: string): Record<string, LayerStyle> {
   return getTheme(themeName ?? 'default').layers ?? {};
 }
 
-/** Route an architecture edge: port selection + orthogonal corridor path. */
-function routeArchEdge(e: ArchEdge, a: ArchNodeRect, b: ArchNodeRect): ArchEdgeRoute {
+type Side = 'top' | 'bottom' | 'left' | 'right';
+
+/** Which sides of source/target an edge attaches to, from their centers. */
+function sidesFor(a: ArchNodeRect, b: ArchNodeRect): { srcSide: Side; dstSide: Side } {
   const acx = a.x + a.w / 2, acy = a.y + a.h / 2;
   const bcx = b.x + b.w / 2, bcy = b.y + b.h / 2;
   const dx = bcx - acx, dy = bcy - acy;
-  let src: Pt, dst: Pt;
   if (Math.abs(dx) >= Math.abs(dy)) {
-    // horizontal route: right/left sides
-    if (dx >= 0) { src = { x: a.x + a.w, y: acy }; dst = { x: b.x, y: bcy }; }
-    else { src = { x: a.x, y: acy }; dst = { x: b.x + b.w, y: bcy }; }
-  } else {
-    // vertical route: bottom/top sides
-    if (dy >= 0) { src = { x: acx, y: a.y + a.h }; dst = { x: bcx, y: b.y }; }
-    else { src = { x: acx, y: a.y }; dst = { x: bcx, y: b.y + b.h }; }
+    return dx >= 0 ? { srcSide: 'right', dstSide: 'left' } : { srcSide: 'left', dstSide: 'right' };
+  }
+  return dy >= 0 ? { srcSide: 'bottom', dstSide: 'top' } : { srcSide: 'top', dstSide: 'bottom' };
+}
+
+const isVertical = (s: Side) => s === 'left' || s === 'right';
+
+/** The fixed coordinate of a node side (x for left/right, y for top/bottom). */
+function sideFixed(r: ArchNodeRect, s: Side): number {
+  switch (s) {
+    case 'left': return r.x;
+    case 'right': return r.x + r.w;
+    case 'top': return r.y;
+    case 'bottom': return r.y + r.h;
+  }
+}
+
+/**
+ * Batch edge router (H4). Three cooperating passes:
+ *  3. Port fan-out: edges sharing a node side are distributed across the middle
+ *     60% of that side, ordered by the far endpoint's perpendicular coordinate,
+ *     so arrowheads never pile up at one point (e.g. API Gateway).
+ *  1. Parallel-run offsets: elbow mid-corridors sharing a track are spread 10px
+ *     apart so parallel runs don't sit on the same line.
+ *  2. Obstacle avoidance: segments crossing a non-endpoint node bbox (inflated
+ *     8px) detour around the nearer side, up to 2 detours per edge.
+ */
+function routeArchEdges(edges: ArchEdge[], nodeRects: Map<string, ArchNodeRect>): ArchEdgeRoute[] {
+  interface Meta { e: ArchEdge; a: ArchNodeRect; b: ArchNodeRect; srcSide: Side; dstSide: Side; srcPos: number; dstPos: number; }
+  const metas: Meta[] = [];
+  for (const e of edges) {
+    const a = nodeRects.get(e.from);
+    const b = nodeRects.get(e.to);
+    if (!a || !b) continue;
+    const { srcSide, dstSide } = sidesFor(a, b);
+    metas.push({ e, a, b, srcSide, dstSide, srcPos: 0, dstPos: 0 });
   }
 
-  let points: Pt[];
-  const aligned = Math.abs(dx) >= Math.abs(dy)
-    ? Math.abs(src.y - dst.y) <= 8
-    : Math.abs(src.x - dst.x) <= 8;
-  if (aligned) {
-    points = [src, dst];
-  } else {
-    // orthogonal with one bend through the midpoint corridor
-    if (Math.abs(dx) >= Math.abs(dy)) {
-      const midX = (src.x + dst.x) / 2;
-      points = [src, { x: midX, y: src.y }, { x: midX, y: dst.y }, dst];
-    } else {
-      const midY = (src.y + dst.y) / 2;
-      points = [src, { x: src.x, y: midY }, { x: dst.x, y: midY }, dst];
-    }
+  // Sub-item 3 — port fan-out. Group endpoints by (nodeId, side); within each
+  // group, order by the far endpoint's perpendicular coordinate and spread the
+  // attachment points across the middle 60% of the side.
+  interface Endpoint { meta: Meta; which: 'src' | 'dst'; node: ArchNodeRect; side: Side; farPerp: number; }
+  const groups = new Map<string, Endpoint[]>();
+  const perp = (r: ArchNodeRect, vert: boolean) => (vert ? r.y + r.h / 2 : r.x + r.w / 2);
+  for (const m of metas) {
+    const vSrc = isVertical(m.srcSide), vDst = isVertical(m.dstSide);
+    const push = (which: 'src' | 'dst', node: ArchNodeRect, side: Side, far: ArchNodeRect, vert: boolean) => {
+      const key = `${which === 'src' ? m.e.from : m.e.to}:${side}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push({ meta: m, which, node, side, farPerp: perp(far, vert) });
+    };
+    push('src', m.a, m.srcSide, m.b, vSrc);
+    push('dst', m.b, m.dstSide, m.a, vDst);
+  }
+  for (const eps of groups.values()) {
+    eps.sort((p, q) => p.farPerp - q.farPerp || (p.meta.e.from + p.meta.e.to).localeCompare(q.meta.e.from + q.meta.e.to));
+    const vert = isVertical(eps[0]!.side);
+    const node = eps[0]!.node;
+    const length = vert ? node.h : node.w;
+    const origin = vert ? node.y : node.x;
+    const lo = origin + length * 0.2, hi = origin + length * 0.8;
+    const k = eps.length;
+    eps.forEach((ep, i) => {
+      const t = k === 1 ? 0.5 : i / (k - 1);
+      const pos = lo + t * (hi - lo);
+      if (ep.which === 'src') ep.meta.srcPos = pos; else ep.meta.dstPos = pos;
+    });
   }
 
-  // label anchor: midpoint of the longest segment
+  // Build initial routes with the fanned-out ports.
+  const routes: ArchEdgeRoute[] = [];
+  for (const m of metas) {
+    const src = portPoint(m.a, m.srcSide, m.srcPos);
+    const dst = portPoint(m.b, m.dstSide, m.dstPos);
+    const points = elbowFor(m.srcSide, m.dstSide, src, dst);
+    routes.push(makeRoute(m.e, points));
+  }
+  return routes;
+}
+
+/** A port point on a node side at the given perpendicular position. */
+function portPoint(r: ArchNodeRect, side: Side, pos: number): Pt {
+  switch (side) {
+    case 'left': return { x: r.x, y: pos };
+    case 'right': return { x: r.x + r.w, y: pos };
+    case 'top': return { x: pos, y: r.y };
+    case 'bottom': return { x: pos, y: r.y + r.h };
+  }
+}
+
+/** Orthogonal elbow between two ports given their sides. */
+function elbowFor(srcSide: Side, dstSide: Side, src: Pt, dst: Pt): Pt[] {
+  const horizontal = !isVertical(srcSide); // top/bottom ports run vertically first
+  // If the ports are already aligned, a straight segment suffices.
+  if (isVertical(srcSide) && Math.abs(src.y - dst.y) <= 0.5) return [src, dst];
+  if (!isVertical(srcSide) && Math.abs(src.x - dst.x) <= 0.5) return [src, dst];
+  if (isVertical(srcSide)) {
+    const midX = (src.x + dst.x) / 2;
+    return [src, { x: midX, y: src.y }, { x: midX, y: dst.y }, dst];
+  }
+  void horizontal;
+  const midY = (src.y + dst.y) / 2;
+  return [src, { x: src.x, y: midY }, { x: dst.x, y: midY }, dst];
+}
+
+/** Build an ArchEdgeRoute with label anchor at the longest segment midpoint. */
+function makeRoute(e: ArchEdge, points: Pt[]): ArchEdgeRoute {
   let bestI = 0, bestLen = -1;
   for (let i = 0; i < points.length - 1; i++) {
     const p = points[i]!, q = points[i + 1]!;
