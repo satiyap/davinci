@@ -36,7 +36,7 @@ const FALLBACK_LAYERS: Record<string, LayerStyle> = {
 };
 
 
-export interface ArchNodeRect { id: string; x: number; y: number; w: number; h: number; }
+export interface ArchNodeRect { id: string; x: number; y: number; w: number; h: number; clearance?: number; }
 export interface ArchZoneBox { id: string; x: number; y: number; w: number; h: number; }
 export interface ArchEdgeRoute {
   edge: ArchEdge;
@@ -118,6 +118,13 @@ export function layoutArchitecture(model: ArchitectureModel): ArchitectureLayout
   const { nodes, edges, zones, hints, direction, title } = model;
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const zoneMap = new Map(zones.map((z) => [z.id, z]));
+
+  // H6.2 — person/actor nodes get 16px extra obstacle clearance so routed
+  // edges keep a respectful margin around a human figure.
+  const personClearance = (id: string): number => {
+    const k = nodeMap.get(id)?.kind;
+    return k === 'person' || k === 'actor' ? 16 : 0;
+  };
 
   const PADDING_SIDE = 16, PADDING_TOP = 30, PADDING_BOTTOM = 16;
 
@@ -241,7 +248,7 @@ export function layoutArchitecture(model: ArchitectureModel): ArchitectureLayout
         // child zone — recurse
         zoneAbsContent(id, cx, cy);
       } else {
-        nodeRects.set(id, { id, x: cx, y: cy, w: nodeSizes.get(id)!.w, h: nodeSizes.get(id)!.h });
+        nodeRects.set(id, { id, x: cx, y: cy, w: nodeSizes.get(id)!.w, h: nodeSizes.get(id)!.h, clearance: personClearance(id) });
       }
     }
     const content = zoneContent.get(zid)!;
@@ -260,7 +267,7 @@ export function layoutArchitecture(model: ArchitectureModel): ArchitectureLayout
     if (zoneMap.has(id)) {
       zoneAbsContent(id, p.x, p.y);
     } else {
-      nodeRects.set(id, { id, x: p.x, y: p.y, w: nodeSizes.get(id)!.w, h: nodeSizes.get(id)!.h });
+      nodeRects.set(id, { id, x: p.x, y: p.y, w: nodeSizes.get(id)!.w, h: nodeSizes.get(id)!.h, clearance: personClearance(id) });
     }
   }
 
@@ -345,16 +352,6 @@ function sidesFor(a: ArchNodeRect, b: ArchNodeRect): { srcSide: Side; dstSide: S
 }
 
 const isVertical = (s: Side) => s === 'left' || s === 'right';
-
-/** The fixed coordinate of a node side (x for left/right, y for top/bottom). */
-function sideFixed(r: ArchNodeRect, s: Side): number {
-  switch (s) {
-    case 'left': return r.x;
-    case 'right': return r.x + r.w;
-    case 'top': return r.y;
-    case 'bottom': return r.y + r.h;
-  }
-}
 
 /**
  * Batch edge router (H4). Three cooperating passes:
@@ -498,28 +495,33 @@ function dedupe(points: Pt[]): Pt[] {
 
 /** Candidate vertical-channel x's (turn columns), nearest to the midpoint first. */
 function channelXs(src: Pt, dst: Pt, boxes: ArchNodeRect[]): number[] {
-  const M = INFLATE + 2;
   const mid = (src.x + dst.x) / 2;
   const set = new Set<number>([mid]);
-  for (const r of boxes) { set.add(r.x - M); set.add(r.x + r.w + M); }
+  for (const r of boxes) { const M = inf(r) + 2; set.add(r.x - M); set.add(r.x + r.w + M); }
   const lo = Math.min(src.x, dst.x) - 1, hi = Math.max(src.x, dst.x) + 1;
   return [...set].filter((x) => x >= lo && x <= hi).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
 }
 /** Candidate horizontal-channel y's (turn rows). Includes gap rows past every
  *  box (not just between the ports) so skip edges can escape to a clear lane. */
 function channelYs(src: Pt, dst: Pt, boxes: ArchNodeRect[]): number[] {
-  const M = INFLATE + 2;
   const mid = (src.y + dst.y) / 2;
   const set = new Set<number>([mid]);
-  for (const r of boxes) { set.add(r.y - M); set.add(r.y + r.h + M); }
+  for (const r of boxes) { const M = inf(r) + 2; set.add(r.y - M); set.add(r.y + r.h + M); }
   return [...set].sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
 }
 
 const INFLATE = 8;
 
+/** Obstacle inflation for a rect: base 8px, plus 16px for person/actor so
+ *  routed edges keep a respectful margin around a person figure (H6.2). */
+function inf(r: ArchNodeRect): number {
+  return INFLATE + (r.clearance ?? 0);
+}
+
 /** Does segment p→q intersect the axis-aligned box (inflated)? */
 function segIntersectsBox(p: Pt, q: Pt, r: ArchNodeRect): boolean {
-  const x0 = r.x - INFLATE, y0 = r.y - INFLATE, x1 = r.x + r.w + INFLATE, y1 = r.y + r.h + INFLATE;
+  const m = inf(r);
+  const x0 = r.x - m, y0 = r.y - m, x1 = r.x + r.w + m, y1 = r.y + r.h + m;
   const minX = Math.min(p.x, q.x), maxX = Math.max(p.x, q.x);
   const minY = Math.min(p.y, q.y), maxY = Math.max(p.y, q.y);
   if (maxX < x0 || minX > x1 || maxY < y0 || minY > y1) return false;
@@ -559,7 +561,8 @@ function avoidObstacles(route: ArchEdgeRoute, obstacles: ArchNodeRect[], a: Arch
 function hClear(y: number, x0: number, x1: number, boxes: ArchNodeRect[]): boolean {
   const lo = Math.min(x0, x1), hi = Math.max(x0, x1);
   for (const r of boxes) {
-    if (y > r.y - INFLATE && y < r.y + r.h + INFLATE && hi > r.x - INFLATE && lo < r.x + r.w + INFLATE) return false;
+    const m = inf(r);
+    if (y > r.y - m && y < r.y + r.h + m && hi > r.x - m && lo < r.x + r.w + m) return false;
   }
   return true;
 }
@@ -567,7 +570,8 @@ function hClear(y: number, x0: number, x1: number, boxes: ArchNodeRect[]): boole
 function vClear(x: number, y0: number, y1: number, boxes: ArchNodeRect[]): boolean {
   const lo = Math.min(y0, y1), hi = Math.max(y0, y1);
   for (const r of boxes) {
-    if (x > r.x - INFLATE && x < r.x + r.w + INFLATE && hi > r.y - INFLATE && lo < r.y + r.h + INFLATE) return false;
+    const m = inf(r);
+    if (x > r.x - m && x < r.x + r.w + m && hi > r.y - m && lo < r.y + r.h + m) return false;
   }
   return true;
 }
@@ -579,11 +583,10 @@ function vClear(x: number, y0: number, y1: number, boxes: ArchNodeRect[]): boole
  * one wins. Returns null if none is clear (caller keeps the crossing).
  */
 function channelDetour(p: Pt, q: Pt, boxes: ArchNodeRect[]): Pt[] | null {
-  const M = INFLATE + 2;
   if (Math.abs(p.y - q.y) < 0.5) {
     const hits = boxes.filter((r) => segIntersectsBox(p, q, r));
     const cands: number[] = [];
-    for (const r of hits) { cands.push(r.y - M); cands.push(r.y + r.h + M); }
+    for (const r of hits) { const M = inf(r) + 2; cands.push(r.y - M); cands.push(r.y + r.h + M); }
     cands.sort((u, v) => Math.abs(u - p.y) - Math.abs(v - p.y));
     for (const y of cands) {
       if (hClear(y, p.x, q.x, boxes) && vClear(p.x, p.y, y, boxes) && vClear(q.x, q.y, y, boxes)) {
@@ -595,7 +598,7 @@ function channelDetour(p: Pt, q: Pt, boxes: ArchNodeRect[]): Pt[] | null {
   if (Math.abs(p.x - q.x) < 0.5) {
     const hits = boxes.filter((r) => segIntersectsBox(p, q, r));
     const cands: number[] = [];
-    for (const r of hits) { cands.push(r.x - M); cands.push(r.x + r.w + M); }
+    for (const r of hits) { const M = inf(r) + 2; cands.push(r.x - M); cands.push(r.x + r.w + M); }
     cands.sort((u, v) => Math.abs(u - p.x) - Math.abs(v - p.x));
     for (const x of cands) {
       if (vClear(x, p.y, q.y, boxes) && hClear(p.y, p.x, x, boxes) && hClear(q.y, q.x, x, boxes)) {
@@ -668,21 +671,6 @@ function portPoint(r: ArchNodeRect, side: Side, pos: number): Pt {
     case 'top': return { x: pos, y: r.y };
     case 'bottom': return { x: pos, y: r.y + r.h };
   }
-}
-
-/** Orthogonal elbow between two ports given their sides. */
-function elbowFor(srcSide: Side, dstSide: Side, src: Pt, dst: Pt): Pt[] {
-  const horizontal = !isVertical(srcSide); // top/bottom ports run vertically first
-  // If the ports are already aligned, a straight segment suffices.
-  if (isVertical(srcSide) && Math.abs(src.y - dst.y) <= 0.5) return [src, dst];
-  if (!isVertical(srcSide) && Math.abs(src.x - dst.x) <= 0.5) return [src, dst];
-  if (isVertical(srcSide)) {
-    const midX = (src.x + dst.x) / 2;
-    return [src, { x: midX, y: src.y }, { x: midX, y: dst.y }, dst];
-  }
-  void horizontal;
-  const midY = (src.y + dst.y) / 2;
-  return [src, { x: src.x, y: midY }, { x: dst.x, y: midY }, dst];
 }
 
 /** Build an ArchEdgeRoute with label anchor at the longest segment midpoint. */

@@ -23,6 +23,26 @@ function esc(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+/**
+ * A readable dark label color derived from a zone's fill (H6.1). Parses the
+ * hex fill, darkens it toward legibility (scales each channel to ~45% while
+ * keeping the hue), and clamps so very light fills still yield a solid dark
+ * label. Non-hex fills fall back to slate #475569.
+ */
+function readableLabelColor(fill: string): string {
+  const m = /^#([0-9a-fA-F]{6})$/.exec(fill.trim());
+  if (!m) return '#475569';
+  const hex = m[1]!;
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+  // Darken toward 40% of the original, then cap each channel at 110 so pale
+  // tints (e.g. #E0F2FE) still read as a strong dark label.
+  const dark = (c: number) => Math.min(110, Math.round(c * 0.4));
+  const toHex = (c: number) => c.toString(16).padStart(2, '0');
+  return `#${toHex(dark(r))}${toHex(dark(g))}${toHex(dark(b))}`;
+}
+
 function multiline(text: string, x: number, y: number, fill: string, fontSize = NODE_FONT, anchor: 'middle' | 'start' = 'middle'): string {
   const lines = text.split('\n');
   const lineH = fontSize * 1.3;
@@ -155,7 +175,11 @@ export function renderArchitecture(model: ArchitectureModel, themeName = 'defaul
     const rx = preset?.rx ?? 10;
     const dashAttr = preset?.dash === 'dashed' ? ' stroke-dasharray="5 3"' : '';
     body += `<rect x="${round(zb.x)}" y="${round(zb.y)}" width="${round(zb.w)}" height="${round(zb.h)}" rx="${rx}" fill="${fill}" fill-opacity="0.45" stroke="${border}" stroke-width="1.2"${dashAttr}/>`;
-    const labelColor = preset?.labelColor ?? theme.zoneLabel ?? '#232F3E';
+    // H6.1 — label color. Typed zones (aws-cloud, etc.) use their preset color;
+    // generic zones derive a readable dark tone from their own fill instead of
+    // hardcoding the AWS ink (#232F3E). Falls back to slate when no fill.
+    const labelColor = preset?.labelColor
+      ?? (zone.fill ? readableLabelColor(zone.fill) : (theme.zoneLabel ?? '#475569'));
     const labelItalic = preset?.labelItalic ? ' font-style="italic"' : '';
     const labelX = preset?.badge ? round(zb.x + 34) : round(zb.x + 12);
     body += `<text x="${labelX}" y="${round(zb.y + 20)}" font-family="${FONT_FAMILY}" font-size="13" font-weight="600" fill="${labelColor}"${labelItalic}>${esc(zone.label)}</text>`;

@@ -235,6 +235,40 @@ describe('H4 — edge routing quality (repro + every arch-* example)', () => {
   }
 });
 
+describe('H6 — polish (generic zone color, person clearance)', () => {
+  test('generic zones do not use the AWS ink (#232F3E) for labels', () => {
+    const svg = renderDiagram(parseDiagram(readFileSync(join(reproDir, 'ott-streaming.dsl'), 'utf-8')));
+    expect(svg.includes('#232F3E')).toBe(false);
+  });
+
+  test('typed aws-cloud zones still use their preset ink', () => {
+    const svg = renderDiagram(parseDiagram(readFileSync(join(examplesDir, 'arch-aws-pipeline.dsl'), 'utf-8')));
+    expect(/232F3E/i.test(svg)).toBe(true);
+  });
+
+  test('routed edges keep a 16px margin around person/actor nodes', () => {
+    const dsl = readFileSync(join(reproDir, 'ott-streaming.dsl'), 'utf-8').replace(/^diagram architecture\n/, '');
+    const model = parseArchitecture(dsl);
+    const layout = layoutArchitecture(model);
+    const persons = model.nodes.filter((n) => n.kind === 'person' || n.kind === 'actor').map((n) => n.id);
+    const MARGIN = 16 + 8 - 1; // person clearance + base inflate, minus 1px eps
+    for (const er of layout.edgeRoutes) {
+      for (let i = 0; i < er.points.length - 1; i++) {
+        const p = er.points[i]!, q = er.points[i + 1]!;
+        for (const pid of persons) {
+          if (er.edge.from === pid || er.edge.to === pid) continue;
+          const r = layout.nodeRects.get(pid)!;
+          const x0 = r.x - MARGIN, y0 = r.y - MARGIN, x1 = r.x + r.w + MARGIN, y1 = r.y + r.h + MARGIN;
+          const minX = Math.min(p.x, q.x), maxX = Math.max(p.x, q.x);
+          const minY = Math.min(p.y, q.y), maxY = Math.max(p.y, q.y);
+          const inside = maxX > x0 && minX < x1 && maxY > y0 && minY < y1;
+          expect(inside).toBe(false);
+        }
+      }
+    }
+  });
+});
+
 describe('H5 — compaction, balance, shape-true containment', () => {
   const load = (path: string) => {
     const dsl = readFileSync(path, 'utf-8').replace(/^diagram architecture\n/, '');
