@@ -235,6 +235,54 @@ describe('H4 — edge routing quality (repro + every arch-* example)', () => {
   }
 });
 
+describe('Hotfix 02 — architecture style tokens (S1/S3)', () => {
+  const svg = renderDiagram(parseDiagram(readFileSync(join(reproDir, 'ott-streaming.dsl'), 'utf-8')));
+
+  test('per-kind stroke map applied: services #6366F1, queue #D97706', () => {
+    expect(svg.includes('#6366F1')).toBe(true);
+    expect(svg.includes('#D97706')).toBe(true);
+  });
+
+  test('no #232F3E outside typed AWS zones', () => {
+    expect(svg.includes('#232F3E')).toBe(false);
+  });
+
+  test('unlayered stereotype tags are neutral gray #94A3B8', () => {
+    const cidx = svg.indexOf('Catalog Service');
+    const tagColor = svg.slice(cidx - 260, cidx).match(/fill="(#[0-9A-Fa-f]{6})"[^>]*>«SERVICE»/)?.[1];
+    expect(tagColor).toBe('#94A3B8');
+  });
+
+  test('layer-assigned node tag uses the layer primary (Auth = edge #0284C7)', () => {
+    const idx = svg.indexOf('Auth Service');
+    const tagColor = svg.slice(idx - 260, idx).match(/fill="(#[0-9A-Fa-f]{6})"[^>]*>«SERVICE»/)?.[1];
+    expect(tagColor).toBe('#0284C7');
+  });
+
+  test('filled arrow marker uses the mockup path + 7x7 box', () => {
+    expect(svg).toContain('M0,0 L10,5 L0,10 z');
+    expect(svg).toContain('markerWidth="7" markerHeight="7"');
+  });
+
+  test('title is 15px weight 700 fill #0F172A', () => {
+    expect(svg).toMatch(/font-size="15"[^>]*font-weight="700"[^>]*fill="#0F172A"/);
+  });
+
+  test('zone labels are 11.5px weight 700, colored from the fill', () => {
+    // Client Apps fill #E0F2FE -> label #0369A1 (lookup table)
+    expect(svg).toMatch(/font-size="11.5"[^>]*font-weight="700"[^>]*fill="#0369A1"[^>]*>Client Apps</);
+  });
+
+  test('external nodes use dash 5 4', () => {
+    expect(svg).toContain('stroke-dasharray="5 4"');
+  });
+
+  test('legend has a Layers heading and 14x14 chips', () => {
+    expect(svg).toContain('>Layers<');
+    expect(svg).toMatch(/width="14" height="14" rx="3"/);
+  });
+});
+
 describe('H6 — polish (generic zone color, person clearance)', () => {
   test('generic zones do not use the AWS ink (#232F3E) for labels', () => {
     const svg = renderDiagram(parseDiagram(readFileSync(join(reproDir, 'ott-streaming.dsl'), 'utf-8')));

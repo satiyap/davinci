@@ -35,6 +35,23 @@ const FALLBACK_LAYERS: Record<string, LayerStyle> = {
   external: { primary: '#94A3B8', background: '#F8FAFC', label: 'External' },
 };
 
+/**
+ * Resolve a node's layer style (Hotfix 02): theme layers ⊕ built-in fallbacks
+ * ⊕ the DSL's own `layerstyle` overrides. Shared by the renderer so a
+ * layer-assigned node's stroke/fill/tag match its legend chip even on themes
+ * (like default) that ship no layer palette. Returns undefined when the node
+ * has no layer or the layer name is unknown.
+ */
+export function resolveLayerStyle(
+  model: { participantLayers?: Map<string, string>; layerStyles?: Record<string, LayerStyle>; themeName?: string },
+  nodeId: string,
+): LayerStyle | undefined {
+  const layerName = model.participantLayers?.get(nodeId);
+  if (!layerName) return undefined;
+  const merged = { ...FALLBACK_LAYERS, ...getThemeLayers(model.themeName), ...model.layerStyles };
+  return merged[layerName];
+}
+
 
 export interface ArchNodeRect { id: string; x: number; y: number; w: number; h: number; clearance?: number; }
 export interface ArchZoneBox { id: string; x: number; y: number; w: number; h: number; }

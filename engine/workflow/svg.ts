@@ -11,10 +11,11 @@ import type { WorkflowModel, Theme, WfNode } from '../types';
 import { getTheme } from '../themes';
 import { buildPath, round } from '../graph/route';
 import { FONT_FAMILY } from '../core/text';
+import { NODE_NAME, EDGE_LABEL, STEREO_TAG, TITLE, filledArrowMarker, crossArrowMarker } from '../core/style';
 import { layoutWorkflow, type NodeRect } from './layout';
 
-const NODE_FONT = 13;
-const LABEL_FONT = 11;
+const NODE_FONT = NODE_NAME.size;
+const LABEL_FONT = EDGE_LABEL.size;
 
 /** Minimal XML escape. */
 function esc(text: string): string {
@@ -26,12 +27,21 @@ function esc(text: string): string {
 }
 
 /** Multiline SVG text (tspans), centered on (x, y). */
-function multiline(text: string, x: number, y: number, fill: string, fontSize = NODE_FONT, anchor: 'middle' | 'start' = 'middle'): string {
+function multiline(
+  text: string,
+  x: number,
+  y: number,
+  fill: string,
+  fontSize: number = NODE_FONT,
+  anchor: 'middle' | 'start' = 'middle',
+  weight?: number,
+): string {
   const lines = text.split('\n');
   const lineH = fontSize * 1.3;
   const start = y - ((lines.length - 1) * lineH) / 2;
+  const w = weight ? ` font-weight="${weight}"` : '';
   return lines
-    .map((ln, i) => `<text x="${round(x)}" y="${round(start + i * lineH + fontSize * 0.36)}" font-family="${FONT_FAMILY}" font-size="${fontSize}" fill="${fill}" text-anchor="${anchor}">${esc(ln)}</text>`)
+    .map((ln, i) => `<text x="${round(x)}" y="${round(start + i * lineH + fontSize * 0.36)}" font-family="${FONT_FAMILY}" font-size="${fontSize}"${w} fill="${fill}" text-anchor="${anchor}">${esc(ln)}</text>`)
     .join('');
 }
 
@@ -92,7 +102,7 @@ function paintShape(node: WfNode, r: NodeRect, theme: Theme): string {
     }
     case 'wait': {
       return `<rect x="${round(x)}" y="${round(y)}" width="${round(w)}" height="${round(h)}" rx="${round(h / 2)}" ${common}/>` +
-        `<text x="${round(x + w / 2)}" y="${round(y - 4)}" font-family="${FONT_FAMILY}" font-size="9" font-weight="700" letter-spacing="1" fill="${stroke}" text-anchor="middle">WAIT</text>`;
+        `<text x="${round(x + w / 2)}" y="${round(y - 4)}" font-family="${FONT_FAMILY}" font-size="${STEREO_TAG.size}" font-weight="${STEREO_TAG.weight}" letter-spacing="${STEREO_TAG.letterSpacing}" fill="${STEREO_TAG.fill}" text-anchor="middle">WAIT</text>`;
     }
     case 'fork':
     case 'join':
@@ -106,9 +116,9 @@ function paintShape(node: WfNode, r: NodeRect, theme: Theme): string {
 function nodeText(node: WfNode, r: NodeRect): string {
   if (node.kind === 'fork' || node.kind === 'join') {
     // label below the bar
-    return multiline(node.name || node.id, r.x + r.w / 2, r.y + r.h + 10, '#1e293b', 11);
+    return multiline(node.name || node.id, r.x + r.w / 2, r.y + r.h + 10, NODE_NAME.fill, 11, 'middle', NODE_NAME.weight);
   }
-  return multiline(node.name || node.id, r.x + r.w / 2, r.y + r.h / 2, '#0f172a', NODE_FONT);
+  return multiline(node.name || node.id, r.x + r.w / 2, r.y + r.h / 2, NODE_NAME.fill, NODE_FONT, 'middle', NODE_NAME.weight);
 }
 
 export function renderWorkflow(model: WorkflowModel, themeName = 'default'): string {
@@ -117,8 +127,8 @@ export function renderWorkflow(model: WorkflowModel, themeName = 'default'): str
   const { width, height } = layout;
 
   let defs = '<defs>';
-  defs += arrowMarker('wf-arrow-filled', theme.wfEdge ?? '#475569');
-  defs += arrowMarker('wf-arrow-cross', theme.wfEdge ?? '#475569', true);
+  defs += filledArrowMarker('wf-arrow-filled', theme.wfEdge ?? '#475569');
+  defs += crossArrowMarker('wf-arrow-cross', theme.wfEdge ?? '#475569');
   defs += '</defs>';
 
   let body = '';
@@ -143,7 +153,7 @@ export function renderWorkflow(model: WorkflowModel, themeName = 'default'): str
       const haloW = er.labelW;
       const haloH = 16;
       body += `<rect x="${round(er.labelX - haloW / 2)}" y="${round(er.labelY - haloH / 2)}" width="${round(haloW)}" height="${haloH}" fill="${theme.background}" opacity="0.92"/>`;
-      body += `<text x="${round(er.labelX)}" y="${round(er.labelY + 4)}" font-family="${FONT_FAMILY}" font-size="${LABEL_FONT}" fill="${theme.wfEdgeLabel ?? '#334155'}" text-anchor="middle">${esc(e.label)}</text>`;
+      body += `<text x="${round(er.labelX)}" y="${round(er.labelY + 4)}" font-family="${FONT_FAMILY}" font-size="${LABEL_FONT}" font-weight="${EDGE_LABEL.weight}" fill="${EDGE_LABEL.fill}" text-anchor="middle">${esc(e.label)}</text>`;
     }
     body += '</g>';
   }
@@ -169,7 +179,7 @@ export function renderWorkflow(model: WorkflowModel, themeName = 'default'): str
   // Title.
   let titleSvg = '';
   if (layout.titleText && layout.titleY !== undefined) {
-    titleSvg = multiline(layout.titleText, width / 2, layout.titleY, theme.titleText, 18);
+    titleSvg = multiline(layout.titleText, width / 2, layout.titleY, TITLE.fill, TITLE.size, 'middle', TITLE.weight);
   }
 
   const bgRect = `<rect width="100%" height="100%" fill="${theme.background}" />`;
@@ -180,11 +190,4 @@ ${bgRect}
 ${body}
 ${titleSvg}
 </svg>`;
-}
-
-function arrowMarker(id: string, color: string, cross = false): string {
-  if (cross) {
-    return `<marker id="${id}" markerWidth="10" markerHeight="10" refX="5" refY="5" orient="auto"><path d="M1,1 L9,9 M1,9 L9,1" stroke="${color}" stroke-width="1.5" fill="none"/></marker>`;
-  }
-  return `<marker id="${id}" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><path d="M0,0 L10,3.5 L0,7 Z" fill="${color}"/></marker>`;
 }

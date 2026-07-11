@@ -251,3 +251,30 @@ describe('workflow render — smoke + traceability', () => {
     expect(svg).toContain('text-anchor="middle"');
   });
 });
+
+describe('Hotfix 02 — workflow style tokens (S1/S2)', () => {
+  const svg = renderDiagram(parseDiagram(require('fs').readFileSync('../examples/workflow-order.dsl', 'utf-8')));
+
+  test('node names carry font-weight 600 and fill #1E293B', () => {
+    expect(svg).toContain('font-weight="600"');
+    expect(svg).toContain('fill="#1E293B"');
+  });
+
+  test('filled arrow marker uses the mockup path M0,0 L10,5 L0,10 z', () => {
+    expect(svg).toContain('M0,0 L10,5 L0,10 z');
+    expect(svg).toContain('markerWidth="7" markerHeight="7"');
+  });
+
+  test('title is 15px weight 700 fill #0F172A', () => {
+    expect(svg).toMatch(/font-size="15"[^>]*font-weight="700"[^>]*fill="#0F172A"/);
+  });
+
+  test('WAIT stereo tag is neutral gray #94A3B8 at 8.5px', () => {
+    const wf = renderDiagram(parseDiagram('diagram workflow\nstart S\nwait "Hold" as W\nS -> W'));
+    expect(wf).toMatch(/font-size="8.5"[^>]*fill="#94A3B8"[^>]*>WAIT</);
+  });
+
+  test('edge labels are weight 500 fill #64748B', () => {
+    expect(svg).toMatch(/font-weight="500" fill="#64748B"/);
+  });
+});
