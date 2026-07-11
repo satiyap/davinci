@@ -295,12 +295,12 @@ This project was built with AI coding assistants. Transparency matters.
 
 | Detail | Value |
 |---|---|
-| Tools used | [Kiro](https://kiro.dev), [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [ChatGPT 5.2](https://chatgpt.com) (logo image) |
-| Model | Claude Sonnet (Anthropic) |
-| Estimated tokens | ~5M tokens over 2 days |
+| Tools used | [Kiro](https://kiro.dev), [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [Claude Fable 5](https://www.anthropic.com/claude/fable) (planning the expansion) |
+| Model | [GLM-5.2](https://z.ai) (Z.ai) — initial build used Claude Sonnet (Anthropic); logo image via ChatGPT 5.2 |
+| Estimated tokens | ~10M tokens over 2 days |
 | Plan | Claude Max |
 
-Several CLI ports (Node.js, Python, Go, Rust) were explored with AI pair programming. They were later consolidated into a single TypeScript engine shared by the web app and one CLI binary — one codebase to maintain instead of many.
+The current expansion — broadening Davinci beyond sequence diagrams into architecture diagrams and workflows — is being planned with Claude Fable 5, using GLM-5.2 as the working model.
 
 ## License
 
