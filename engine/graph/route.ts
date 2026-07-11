@@ -29,8 +29,6 @@ export interface Pt { x: number; y: number; }
 export const JETTY = 18;
 /** Ports aligned within this tolerance snap to a straight line. */
 export const ALIGN_TOL = 6;
-/** Pitch between nudged parallel-run tracks. */
-export const NUDGE_PITCH = 10;
 /** Base obstacle inflation (px beyond the node rect). */
 export const OBSTACLE_INFLATE = 8;
 /** Corner keep-out: ports are inset this many px from each end of a side (P2). */
@@ -512,14 +510,6 @@ export function labelAnchor(points: Pt[]): Pt {
 /** Round to 1 decimal to keep SVG output compact and diff-stable. */
 export function round(n: number): number {
   return Math.round(n * 10) / 10;
-}
-
-/** @deprecated One-sided stacking — use center-symmetric nudging (R2). */
-export function offsetIndex(existing: number[], base: number, pitch: number): number {
-  let k = 0;
-  while (existing.includes(k)) k++;
-  existing.push(k);
-  return base + pitch * k;
 }
 
 /** Width of a label's halo (text + padding) — used for placement, not a rect. */

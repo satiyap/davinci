@@ -10,9 +10,10 @@ import type { ArrangeConstraints, ArrangeOptions, ArrangeResult } from '../graph
 import { arrange } from '../graph/arrange';
 import { maxLineWidth } from '../core/text';
 import {
-  routeEdge, collapseRoute, labelHaloWidth, round, clearLabelAnchor, decollideLabels,
-  JETTY, ALIGN_TOL, type Pt, type Port, type Side, type RouteCtx,
+  labelHaloWidth, round, clearLabelAnchor, decollideLabels, isVertSide,
+  CORNER_KEEPOUT, type Pt, type Side,
 } from '../graph/route';
+import { planEdges } from '../graph/channel';
 
 const NODE_FONT = 13;
 const LABEL_FONT = 11;
@@ -122,17 +123,59 @@ export function layoutWorkflow(model: WorkflowModel): WorkflowLayout {
     nodeRects.set(n.id, { x: p.x + marginX, y: p.y + marginY, w: s.w, h: s.h });
   }
 
-  // 6. Edge routing.
-  const edgeRoutes: EdgeRoute[] = [];
-  // Pre-compute a per-(from) outgoing-edge index for parallel offset on the
-  // corridor between the same pair of ranks.
-  for (const e of edges) {
-    const a = nodeRects.get(e.from);
-    const b = nodeRects.get(e.to);
-    if (!a || !b) continue;
-    const isBack = backKeys.has(`${e.from}->${e.to}`);
-    const route = routeWorkflowEdge(e, a, b, isBack, nodeRects, marginX, direction);
-    edgeRoutes.push(route);
+  // 6. Edge routing via the channel planner (Hotfix 05): all edges — forward
+  //    and back — travel allocated tracks in explicit carriers; ports are
+  //    allocated at PORT_PITCH on the drawn outline (diamond, pill,
+  //    parallelogram). The planner may adjust geometry (V3).
+  const kinds = new Map(nodes.map((n) => [n.id, n.kind]));
+  const placed: { id: string; x: number; y: number; w: number; h: number }[] = [];
+  for (const [id, r] of nodeRects) placed.push({ id, ...r });
+  const placedById = new Map(placed.map((p) => [p.id, p]));
+  const plan = planEdges(
+    placed,
+    edges.filter((e) => nodeRects.has(e.from) && nodeRects.has(e.to) && e.from !== e.to),
+    [],
+    {
+      direction,
+      portZone: (id, side) => wfPortZone(kinds.get(id) ?? 'task', placedById.get(id)!, side),
+      portPoint: (id, side, pos) => wfPortPoint(kinds.get(id) ?? 'task', placedById.get(id)!, side, pos),
+    },
+  );
+  // The planner may have moved/grown nodes — copy the adjusted rects back.
+  for (const p of placed) {
+    const r = nodeRects.get(p.id)!;
+    r.x = p.x; r.y = p.y; r.w = p.w; r.h = p.h;
+  }
+  const edgeRoutes: EdgeRoute[] = plan.routes.map((pr) => {
+    const e = pr.edge as WfEdge;
+    const anchor = longestSegment(pr.points);
+    return {
+      edge: e,
+      points: pr.points,
+      labelX: anchor.x,
+      labelY: anchor.y - 6,
+      labelW: e.label ? labelHaloWidth(e.label, LABEL_FONT) : 0,
+      isBack: backKeys.has(`${e.from}->${e.to}`),
+    };
+  });
+
+  // Normalize: outer-corridor tracks may run left of / above the node grid.
+  // Shift everything so content clears the margins (title + lane strip).
+  {
+    let minX = Infinity, minY = Infinity;
+    for (const r of nodeRects.values()) { minX = Math.min(minX, r.x); minY = Math.min(minY, r.y); }
+    for (const er of edgeRoutes) for (const p of er.points) { minX = Math.min(minX, p.x); minY = Math.min(minY, p.y); }
+    if (Number.isFinite(minX)) {
+      const shiftX = Math.max(0, marginX - minX);
+      const shiftY = Math.max(0, marginY - minY);
+      if (shiftX > 0 || shiftY > 0) {
+        for (const r of nodeRects.values()) { r.x += shiftX; r.y += shiftY; }
+        for (const er of edgeRoutes) {
+          for (const p of er.points) { p.x += shiftX; p.y += shiftY; }
+          er.labelX += shiftX; er.labelY += shiftY;
+        }
+      }
+    }
   }
 
   // R4.3 — clear-interval label placement. After all routing is done, recompute
@@ -211,71 +254,86 @@ export function layoutWorkflow(model: WorkflowModel): WorkflowLayout {
   };
 }
 
-/** Route a single edge: straight, elbow, or back-edge side channel (R1). */
-function routeWorkflowEdge(
-  edge: WfEdge,
-  a: NodeRect,
-  b: NodeRect,
-  isBack: boolean,
-  nodeRects: Map<string, NodeRect>,
-  marginX: number,
-  direction: 'TB' | 'LR',
-): EdgeRoute {
-  const srcCx = a.x + a.w / 2;
-  const dstCx = b.x + b.w / 2;
-  let points: Pt[];
-  let labelX: number, labelY: number;
+/** Skew of the input/output parallelogram (must match the svg painter). */
+const IO_SKEW = 14;
 
-  if (isBack) {
-    // Side channel: choose the side away from the diagram center.
-    const allXs = [...nodeRects.values()].map((r) => r.x);
-    const minX = allXs.length ? Math.min(...allXs) : 0;
-    const useRight = srcCx > (minX + (marginX || 0));
-    const channelX = useRight
-      ? Math.max(...[...nodeRects.values()].map((r) => r.x + r.w)) + 28
-      : minX - 28;
-    const srcPt: Pt = useRight
-      ? { x: a.x + a.w, y: a.y + a.h / 2 }
-      : { x: a.x, y: a.y + a.h / 2 };
-    const dstPt: Pt = useRight
-      ? { x: b.x + b.w, y: b.y + b.h / 2 }
-      : { x: b.x, y: b.y + b.h / 2 };
-    // Back edges are same-side (both right or both left) → U-shape through
-    // the outer channel. 4-point path; collapseRoute drops collinear points.
-    points = collapseRoute([
-      srcPt,
-      { x: channelX, y: srcPt.y },
-      { x: channelX, y: dstPt.y },
-      dstPt,
-    ]);
-    const anchor = longestSegment(points);
-    labelX = anchor.x;
-    labelY = anchor.y - 6;
-  } else {
-    // TB flow: src exits bottom, dst enters top. LR flow: src exits right,
-    // dst enters left. Both are facing sides → routeEdge picks straight/L/Z.
-    const isLR = direction === 'LR';
-    const srcSide: Side = isLR ? 'right' : 'bottom';
-    const dstSide: Side = isLR ? 'left' : 'top';
-    const srcPort: Port = {
-      pt: isLR ? { x: a.x + a.w, y: a.y + a.h / 2 } : { x: srcCx, y: a.y + a.h },
-      side: srcSide,
-      rect: a,
-    };
-    const dstPort: Port = {
-      pt: isLR ? { x: b.x, y: b.y + b.h / 2 } : { x: dstCx, y: b.y },
-      side: dstSide,
-      rect: b,
-    };
-    const ctx: RouteCtx = { obstacles: [], srcId: edge.from, dstId: edge.to };
-    points = routeEdge(srcPort, dstPort, ctx);
-    const anchor = longestSegment(points);
-    labelX = anchor.x;
-    labelY = anchor.y - 6;
+/**
+ * Legal port zone for a workflow node kind + side (shape-true, like the
+ * architecture P1 table): pill ends and diamond vertices attach near their
+ * apex; parallelogram flats exclude the skewed corners.
+ */
+function wfPortZone(kind: WfNode['kind'], r: NodeRect, side: Side): { lo: number; hi: number } | null {
+  const vert = isVertSide(side);
+  const len = vert ? r.h : r.w;
+  const origin = vert ? r.y : r.x;
+  const K = CORNER_KEEPOUT;
+  const full = () => ({ lo: origin + K, hi: origin + len - K });
+  const center = (tol = 4) => ({ lo: origin + len / 2 - tol, hi: origin + len / 2 + tol });
+  switch (kind) {
+    case 'decision':
+      // Diamond: middle half of each side, ports on the sloped outline.
+      return { lo: origin + len * 0.25, hi: origin + len * 0.75 };
+    case 'start':
+    case 'stop':
+    case 'wait': {
+      // Pill (rx = h/2): flat top/bottom between the rounded caps; the
+      // left/right rounded ends attach at mid-height only.
+      if (vert) return center();
+      const cap = Math.max(r.h / 2, K);
+      return { lo: r.x + cap, hi: r.x + r.w - cap };
+    }
+    case 'input':
+      // Leans right: top edge spans [x+s, x+w]; bottom edge [x, x+w−s].
+      if (side === 'top') return { lo: r.x + IO_SKEW + K, hi: r.x + r.w - K };
+      if (side === 'bottom') return { lo: r.x + K, hi: r.x + r.w - IO_SKEW - K };
+      return center();
+    case 'output':
+      // Leans left: top edge spans [x, x+w−s]; bottom edge [x+s, x+w].
+      if (side === 'top') return { lo: r.x + K, hi: r.x + r.w - IO_SKEW - K };
+      if (side === 'bottom') return { lo: r.x + IO_SKEW + K, hi: r.x + r.w - K };
+      return center();
+    case 'fork':
+    case 'join':
+      if (vert) return center(2); // 8px-tall bar
+      return full();
+    default:
+      return full();
   }
+}
 
-  const labelW = edge.label ? labelHaloWidth(edge.label, LABEL_FONT) : 0;
-  return { edge, points, labelX, labelY, labelW, isBack };
+/** Exact outline point for a workflow port (diamond slopes, parallelogram
+ *  skew); rect kinds attach on the plain border. */
+function wfPortPoint(kind: WfNode['kind'], r: NodeRect, side: Side, pos: number): Pt {
+  const zone = wfPortZone(kind, r, side);
+  const clamped = zone ? Math.max(zone.lo, Math.min(zone.hi, pos)) : pos;
+  if (kind === 'decision') {
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    if (side === 'top' || side === 'bottom') {
+      const drop = (r.h / 2) * Math.min(1, Math.abs(clamped - cx) / (r.w / 2));
+      return { x: clamped, y: side === 'top' ? r.y + drop : r.y + r.h - drop };
+    }
+    const inset = (r.w / 2) * Math.min(1, Math.abs(clamped - cy) / (r.h / 2));
+    return { x: side === 'left' ? r.x + inset : r.x + r.w - inset, y: clamped };
+  }
+  if ((kind === 'input' || kind === 'output') && isVertSide(side)) {
+    const t = Math.min(1, Math.max(0, (clamped - r.y) / r.h));
+    if (kind === 'input') {
+      // left edge (x+s,y)→(x,y+h); right edge (x+w,y)→(x+w−s,y+h)
+      return side === 'left'
+        ? { x: r.x + IO_SKEW * (1 - t), y: clamped }
+        : { x: r.x + r.w - IO_SKEW * t, y: clamped };
+    }
+    // output: left edge (x,y)→(x+s,y+h); right edge (x+w−s,y)→(x+w,y+h)
+    return side === 'left'
+      ? { x: r.x + IO_SKEW * t, y: clamped }
+      : { x: r.x + r.w - IO_SKEW * (1 - t), y: clamped };
+  }
+  switch (side) {
+    case 'left': return { x: r.x, y: clamped };
+    case 'right': return { x: r.x + r.w, y: clamped };
+    case 'top': return { x: clamped, y: r.y };
+    case 'bottom': return { x: clamped, y: r.y + r.h };
+  }
 }
 
 /** Midpoint of the longest segment in a polyline — label anchor. */
@@ -292,7 +350,3 @@ function longestSegment(points: Pt[]): Pt {
 }
 
 export { round };
-
-// Keep JETTY/ALIGN_TOL referenced (imported for the grammar but the values
-// are used inside routeEdge; this prevents unused-import lints under strict TS).
-void JETTY; void ALIGN_TOL;

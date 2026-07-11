@@ -99,12 +99,15 @@ describe('Hotfix 03 R1 — route grammar', () => {
   }
 });
 
-describe('Hotfix 03 R2 — symmetric nudging', () => {
-  test('parallel bundles are centered (mean of track offsets per bundle = 0 ± 1px)', () => {
+describe('Hotfix 03 R2 — symmetric nudging (ported to TRACK_PITCH, Hotfix 05 V2)', () => {
+  test('parallel bundles are centered (mean of track offsets per bundle = bucket center ± half pitch)', () => {
     // The OTT repro has parallel edges (Viewer -> TV/Mobile/Web, TV/Mobile/Web -> GW).
+    // Hotfix 05 supersedes NUDGE_PITCH (10) with TRACK_PITCH (12): tracks are
+    // allocated symmetrically around the carrier window's center line.
     const svg = renderDiagram(parseDiagram(readFileSync(join(reproDir, 'ott-streaming.dsl'), 'utf-8')));
     const paths = parseEdgePaths(svg);
-    // Group 4-point Z routes by their mid-segment track (bucketed to 10px).
+    // Group 4-point Z routes by their mid-segment track (bucketed to TRACK_PITCH).
+    const P = 12; // TRACK_PITCH
     const groups = new Map<string, number[]>();
     for (const { d } of paths) {
       const pts = parsePoints(d);
@@ -113,7 +116,7 @@ describe('Hotfix 03 R2 — symmetric nudging', () => {
       if (!p1 || !p2) continue;
       const vertical = Math.abs(p1.x - p2.x) < 0.5;
       const track = vertical ? p1.x : p1.y;
-      const bucket = Math.round(track / 10) * 10;
+      const bucket = Math.round(track / P) * P;
       const key = `${vertical ? 'V' : 'H'}:${bucket}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(track);
@@ -121,13 +124,10 @@ describe('Hotfix 03 R2 — symmetric nudging', () => {
     for (const [key, tracks] of groups) {
       if (tracks.length < 2) continue;
       const mean = tracks.reduce((s, t) => s + t, 0) / tracks.length;
-      // With center-symmetric offsets 0, +/-P, +/-2P..., mean ~= the bucket
-      // center. The JETTY guard (R2: "terminal stubs never nudge") can skip a
-      // member's nudge when it would erode a terminal stub below JETTY,
-      // shifting the mean slightly. Tolerance: +/-5px (half a NUDGE_PITCH) --
-      // still far more centered than one-sided stacking (which would shift by
-      // (n-1)/2 * 10).
-      expect(Math.abs(mean - parseInt(key.split(':')[1]!))).toBeLessThanOrEqual(5);
+      // With center-symmetric track offsets 0, +/-P, +/-2P..., the mean of a
+      // bundle stays at the carrier center (± half a TRACK_PITCH after
+      // bucketing). One-sided stacking would shift it by (n-1)/2 * P.
+      expect(Math.abs(mean - parseInt(key.split(':')[1]!))).toBeLessThanOrEqual(P / 2);
     }
   });
 });
