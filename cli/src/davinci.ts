@@ -61,7 +61,20 @@ async function toPng(svg: string, scale: number): Promise<Uint8Array> {
   const { Resvg, initWasm } = await import('@resvg/resvg-wasm');
   const wasmPath = (await import('@resvg/resvg-wasm/index_bg.wasm', { with: { type: 'file' } })).default;
   await initWasm(Bun.file(wasmPath).arrayBuffer());
-  const opts = scale !== 1 ? { fitTo: { mode: 'zoom' as const, value: scale } } : undefined;
+  // Bundle Arimo (metric-compatible Arial clone) so WASM resvg — which sees no
+  // system fonts — can rasterize every <text>. The engine emits
+  // font-family="Arimo, Arial, sans-serif"; without these buffers all labels
+  // are silently dropped (H1).
+  const regularPath = (await import('../assets/Arimo-Regular.ttf', { with: { type: 'file' } })).default;
+  const boldPath = (await import('../assets/Arimo-Bold.ttf', { with: { type: 'file' } })).default;
+  const fontBuffers = [
+    new Uint8Array(await Bun.file(regularPath).arrayBuffer()),
+    new Uint8Array(await Bun.file(boldPath).arrayBuffer()),
+  ];
+  const opts = {
+    font: { fontBuffers, defaultFontFamily: 'Arimo', loadSystemFonts: false },
+    ...(scale !== 1 ? { fitTo: { mode: 'zoom' as const, value: scale } } : {}),
+  };
   return new Resvg(svg, opts).render().asPng();
 }
 

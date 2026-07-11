@@ -11,5 +11,9 @@
   "dependencies": {
     "@resvg/resvg-wasm": "^2.6.2"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "@types/pngjs": "^6.0.5",
+    "pngjs": "^7.0.0"
+  }
 }
