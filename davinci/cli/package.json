@@ -1,0 +1,15 @@
+{
+  "name": "davinci-cli",
+  "version": "1.0.0",
+  "description": "Davinci sequence-diagram CLI — DSL to SVG/PNG. Ships as a single standalone binary, powered by the shared @davinci/engine.",
+  "type": "module",
+  "scripts": {
+    "start": "bun run src/davinci.ts",
+    "build": "bun build src/davinci.ts --compile --outfile dist/davinci",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@resvg/resvg-wasm": "^2.6.2"
+  },
+  "license": "MIT"
+}
