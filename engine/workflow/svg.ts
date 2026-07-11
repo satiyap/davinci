@@ -10,6 +10,7 @@
 import type { WorkflowModel, Theme, WfNode } from '../types';
 import { getTheme } from '../themes';
 import { buildPath, round } from '../graph/route';
+import { FONT_FAMILY } from '../core/text';
 import { layoutWorkflow, type NodeRect } from './layout';
 
 const NODE_FONT = 13;
@@ -30,7 +31,7 @@ function multiline(text: string, x: number, y: number, fill: string, fontSize = 
   const lineH = fontSize * 1.3;
   const start = y - ((lines.length - 1) * lineH) / 2;
   return lines
-    .map((ln, i) => `<text x="${round(x)}" y="${round(start + i * lineH + fontSize * 0.36)}" font-family="Arial, sans-serif" font-size="${fontSize}" fill="${fill}" text-anchor="${anchor}">${esc(ln)}</text>`)
+    .map((ln, i) => `<text x="${round(x)}" y="${round(start + i * lineH + fontSize * 0.36)}" font-family="${FONT_FAMILY}" font-size="${fontSize}" fill="${fill}" text-anchor="${anchor}">${esc(ln)}</text>`)
     .join('');
 }
 
@@ -91,7 +92,7 @@ function paintShape(node: WfNode, r: NodeRect, theme: Theme): string {
     }
     case 'wait': {
       return `<rect x="${round(x)}" y="${round(y)}" width="${round(w)}" height="${round(h)}" rx="${round(h / 2)}" ${common}/>` +
-        `<text x="${round(x + w / 2)}" y="${round(y - 4)}" font-family="Arial, sans-serif" font-size="9" font-weight="700" letter-spacing="1" fill="${stroke}" text-anchor="middle">WAIT</text>`;
+        `<text x="${round(x + w / 2)}" y="${round(y - 4)}" font-family="${FONT_FAMILY}" font-size="9" font-weight="700" letter-spacing="1" fill="${stroke}" text-anchor="middle">WAIT</text>`;
     }
     case 'fork':
     case 'join':
@@ -126,7 +127,7 @@ export function renderWorkflow(model: WorkflowModel, themeName = 'default'): str
   for (const band of layout.laneBands) {
     const fill = band.lane.fill ?? theme.laneFill ?? '#F8FAFC';
     body += `<rect x="${round(band.x)}" y="${round(band.y)}" width="${round(band.w)}" height="${round(band.h)}" rx="6" fill="${fill}" fill-opacity="0.6" stroke="#e2e8f0" stroke-width="1"/>`;
-    body += `<text x="${round(band.x + 10)}" y="${round(band.y - 6)}" font-family="Arial, sans-serif" font-size="12" font-weight="600" fill="${theme.laneLabel ?? '#475569'}">${esc(band.lane.label)}</text>`;
+    body += `<text x="${round(band.x + 10)}" y="${round(band.y - 6)}" font-family="${FONT_FAMILY}" font-size="12" font-weight="600" fill="${theme.laneLabel ?? '#475569'}">${esc(band.lane.label)}</text>`;
   }
 
   // Edges.
@@ -142,7 +143,7 @@ export function renderWorkflow(model: WorkflowModel, themeName = 'default'): str
       const haloW = er.labelW;
       const haloH = 16;
       body += `<rect x="${round(er.labelX - haloW / 2)}" y="${round(er.labelY - haloH / 2)}" width="${round(haloW)}" height="${haloH}" fill="${theme.background}" opacity="0.92"/>`;
-      body += `<text x="${round(er.labelX)}" y="${round(er.labelY + 4)}" font-family="Arial, sans-serif" font-size="${LABEL_FONT}" fill="${theme.wfEdgeLabel ?? '#334155'}" text-anchor="middle">${esc(e.label)}</text>`;
+      body += `<text x="${round(er.labelX)}" y="${round(er.labelY + 4)}" font-family="${FONT_FAMILY}" font-size="${LABEL_FONT}" fill="${theme.wfEdgeLabel ?? '#334155'}" text-anchor="middle">${esc(e.label)}</text>`;
     }
     body += '</g>';
   }

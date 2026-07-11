@@ -6,6 +6,14 @@
  * engine is deterministic and DOM-free, so we never call a real font metrics API.
  */
 
+/**
+ * The single font-family string every renderer emits. Arimo is a metric-
+ * compatible clone of Arial: the browser resolves it to Arial (or Arimo if
+ * installed) and the CLI's PNG rasterizer bundles Arimo so SVG and PNG share
+ * the exact same glyph metrics that `estimateTextWidth` approximates.
+ */
+export const FONT_FAMILY = 'Arimo, Arial, sans-serif';
+
 /** Estimate rendered text width in pixels (approximate for Arial at `fontSize`). */
 export function estimateTextWidth(text: string, fontSize: number = 12): number {
   // Strip formatting markers for width estimation

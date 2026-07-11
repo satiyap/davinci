@@ -1,4 +1,5 @@
 import type { Theme, ElementStyle } from '../types';
+import { FONT_FAMILY } from '../core/text';
 
 export function escapeXml(text: string): string {
   return text
@@ -248,7 +249,7 @@ export function renderMultilineText(text: string, x: number, y: number, anchor: 
     bg = `<rect x="${bx}" y="${startY}" width="${estW}" height="${h}" fill="${bgColor}" />`;
   }
   if (lines.length <= 1) {
-    return `${bg}<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${fill}" font-family="Arial, sans-serif" font-size="${fontSize}">${formatted}</text>`;
+    return `${bg}<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${fill}" font-family="${FONT_FAMILY}" font-size="${fontSize}">${formatted}</text>`;
   }
   const startY = y - (lines.length - 1) * lineH;
   // Track unclosed tspan tags so styles carry across line breaks
@@ -262,7 +263,7 @@ export function renderMultilineText(text: string, x: number, y: number, anchor: 
     const suffix = unclosed.map(() => '</tspan>').join('');
     return `<tspan x="${x}" dy="${i === 0 ? 0 : lineH}">${prefix}${line}${suffix}</tspan>`;
   }).join('');
-  return `${bg}<text x="${x}" y="${startY}" text-anchor="${anchor}" fill="${fill}" font-family="Arial, sans-serif" font-size="${fontSize}">${tspans}</text>`;
+  return `${bg}<text x="${x}" y="${startY}" text-anchor="${anchor}" fill="${fill}" font-family="${FONT_FAMILY}" font-size="${fontSize}">${tspans}</text>`;
 }
 
 export function renderMessage(
@@ -332,7 +333,7 @@ export function renderNote(
     : escapeXml(text);
 
   const textY = lines.length > 1 ? y + 16 : y + height / 2 + 4;
-  const textEl = `<text x="${x + width / 2}" y="${textY}" text-anchor="middle" fill="${textColor}" font-family="Arial, sans-serif" font-size="11">${textSvg}</text>`;
+  const textEl = `<text x="${x + width / 2}" y="${textY}" text-anchor="middle" fill="${textColor}" font-family="${FONT_FAMILY}" font-size="11">${textSvg}</text>`;
 
   const shape = noteShape || 'note';
   let shapeSvg: string;
@@ -380,8 +381,8 @@ export function renderFragment(
   return `
     <rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${fill}" fill-opacity="0.5" stroke="${stroke}" stroke-width="1.5" rx="2" />
     <path d="M ${x} ${y} L ${x + labelBoxWidth} ${y} L ${x + labelBoxWidth} ${y + labelBoxHeight - cut} L ${x + labelBoxWidth - cut} ${y + labelBoxHeight} L ${x} ${y + labelBoxHeight} Z" fill="${fill}" stroke="${stroke}" stroke-width="1" />
-    <text x="${x + 5}" y="${y + 14}" fill="${theme.fragmentText}" font-family="Arial, sans-serif" font-size="11" font-weight="bold">${escapeXml(typeUpper)}</text>
-    ${!isGroup && label ? `<text x="${x + labelBoxWidth + 10}" y="${y + 14}" fill="${theme.fragmentText}" font-family="Arial, sans-serif" font-size="11">[${displayLabel}]</text>` : ''}
+    <text x="${x + 5}" y="${y + 14}" fill="${theme.fragmentText}" font-family="${FONT_FAMILY}" font-size="11" font-weight="bold">${escapeXml(typeUpper)}</text>
+    ${!isGroup && label ? `<text x="${x + labelBoxWidth + 10}" y="${y + 14}" fill="${theme.fragmentText}" font-family="${FONT_FAMILY}" font-size="11">[${displayLabel}]</text>` : ''}
   `;
 }
 
@@ -389,7 +390,7 @@ export function renderFragmentDivider(x: number, y: number, width: number, label
   const displayLabel = escapeXml(label);
   return `
     <line x1="${x}" y1="${y}" x2="${x + width}" y2="${y}" stroke="${theme.fragmentStroke}" stroke-width="1" stroke-dasharray="8,4" />
-    ${label ? `<text x="${x + 10}" y="${y + 15}" fill="${theme.fragmentText}" font-family="Arial, sans-serif" font-size="11">[${displayLabel}]</text>` : ''}
+    ${label ? `<text x="${x + 10}" y="${y + 15}" fill="${theme.fragmentText}" font-family="${FONT_FAMILY}" font-size="11">[${displayLabel}]</text>` : ''}
   `;
 }
 
@@ -409,7 +410,7 @@ export function renderDivider(x: number, y: number, width: number, text: string,
   return `
     ${triLine(x, textX - textWidth / 2)}
     <rect x="${textX - textWidth / 2}" y="${y + 3}" width="${textWidth}" height="24" fill="${bg}" rx="3" />
-    <text x="${textX}" y="${y + 20}" text-anchor="middle" fill="${textColor}" font-family="Arial, sans-serif" font-size="12" font-weight="bold">${displayText}</text>
+    <text x="${textX}" y="${y + 20}" text-anchor="middle" fill="${textColor}" font-family="${FONT_FAMILY}" font-size="12" font-weight="bold">${displayText}</text>
     ${triLine(textX + textWidth / 2, x + width)}
   `;
 }
@@ -421,7 +422,7 @@ function renderDividerText(cx: number, cy: number, text: string, theme: Theme): 
   const tspans = lines.map((line, i) =>
     `<tspan x="${cx}" dy="${i === 0 ? 0 : 14}">${escapeXml(line)}</tspan>`
   ).join('');
-  return `<text x="${cx}" y="${startY}" text-anchor="middle" fill="${theme.fragmentText}" font-family="Arial, sans-serif" font-size="12" font-weight="bold">${tspans}</text>`;
+  return `<text x="${cx}" y="${startY}" text-anchor="middle" fill="${theme.fragmentText}" font-family="${FONT_FAMILY}" font-size="12" font-weight="bold">${tspans}</text>`;
 }
 
 export function renderDividerDelay(x: number, y: number, width: number, height: number, text: string, lifelineXs: number[], theme: Theme): string {
@@ -483,8 +484,8 @@ export function renderReference(
   return `
     <rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${theme.noteFill}" stroke="${theme.noteStroke}" stroke-width="1.5" rx="2" />
     <rect x="${x}" y="${y}" width="${labelBoxWidth}" height="${labelBoxHeight}" fill="${theme.noteStroke}" stroke="${theme.noteStroke}" stroke-width="1" />
-    <text x="${x + 5}" y="${y + 12}" fill="${theme.background}" font-family="Arial, sans-serif" font-size="10" font-weight="bold">ref</text>
-    <text x="${x + width / 2}" y="${y + height / 2 + 5}" text-anchor="middle" fill="${theme.noteText}" font-family="Arial, sans-serif" font-size="12">${displayText}</text>
+    <text x="${x + 5}" y="${y + 12}" fill="${theme.background}" font-family="${FONT_FAMILY}" font-size="10" font-weight="bold">ref</text>
+    <text x="${x + width / 2}" y="${y + height / 2 + 5}" text-anchor="middle" fill="${theme.noteText}" font-family="${FONT_FAMILY}" font-size="12">${displayText}</text>
   `;
 }
 
@@ -494,7 +495,7 @@ export function renderBoxRegion(
   const fill = color || theme.fragmentFill;
   return `
     <rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${fill}" fill-opacity="0.3" stroke="${theme.fragmentStroke}" stroke-width="1" stroke-dasharray="6,3" rx="4" />
-    ${title ? `<text x="${x + width / 2}" y="${y - 5}" text-anchor="middle" fill="${theme.fragmentText}" font-family="Arial, sans-serif" font-size="11" font-weight="bold">${parseFormattedText(title)}</text>` : ''}
+    ${title ? `<text x="${x + width / 2}" y="${y - 5}" text-anchor="middle" fill="${theme.fragmentText}" font-family="${FONT_FAMILY}" font-size="11" font-weight="bold">${parseFormattedText(title)}</text>` : ''}
   `;
 }
 
@@ -520,6 +521,6 @@ export function renderFrame(
   return `
     <rect x="${x}" y="${y}" width="${width}" height="${height}" fill="none" stroke="${stroke}" stroke-width="2" rx="3" />
     <rect x="${x}" y="${y}" width="${labelBoxWidth}" height="22" fill="${theme.background}" stroke="${stroke}" stroke-width="1.5" rx="3" />
-    <text x="${x + 8}" y="${y + 16}" fill="${theme.fragmentText}" font-family="Arial, sans-serif" font-size="12" font-weight="bold">${escapeXml(title)}</text>
+    <text x="${x + 8}" y="${y + 16}" fill="${theme.fragmentText}" font-family="${FONT_FAMILY}" font-size="12" font-weight="bold">${escapeXml(title)}</text>
   `;
 }

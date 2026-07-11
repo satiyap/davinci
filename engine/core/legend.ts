@@ -6,6 +6,7 @@
  * renderer so the architecture renderer can reuse it verbatim.
  */
 import type { LayerStyle, Theme } from '../types';
+import { FONT_FAMILY } from './text';
 
 /** Minimal XML-escape for legend labels (keeps this module dependency-free). */
 function escapeXml(text: string): string {
@@ -62,7 +63,7 @@ export function renderLayerLegend(
   for (const [name, ls] of usedLayers) {
     const display = ls.label || titleCase(name);
     svg += `<rect x="${lx}" y="${legendY}" width="${swatchW}" height="${swatchH}" rx="3" fill="${ls.background}" stroke="${ls.primary}" stroke-width="1.5"/>`;
-    svg += `<text x="${lx + swatchW + swatchTextGap}" y="${textY}" font-family="Arial, sans-serif" font-size="${fontSize}" fill="${theme.messageText}">${escapeXml(display)}</text>`;
+    svg += `<text x="${lx + swatchW + swatchTextGap}" y="${textY}" font-family="${FONT_FAMILY}" font-size="${fontSize}" fill="${theme.messageText}">${escapeXml(display)}</text>`;
     lx += swatchW + swatchTextGap + display.length * charWidth + itemGap;
   }
 

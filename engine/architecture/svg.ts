@@ -9,6 +9,7 @@
 import type { ArchitectureModel, Theme, ArchNode, ArchNodeKind } from '../types';
 import { getTheme } from '../themes';
 import { renderLayerLegend } from '../core/legend';
+import { FONT_FAMILY } from '../core/text';
 import { buildPath, round } from '../graph/route';
 import { layoutArchitecture, type ArchNodeRect } from './layout';
 import { getZonePreset } from './zone-presets';
@@ -27,7 +28,7 @@ function multiline(text: string, x: number, y: number, fill: string, fontSize = 
   const lineH = fontSize * 1.3;
   const start = y - ((lines.length - 1) * lineH) / 2;
   return lines
-    .map((ln, i) => `<text x="${round(x)}" y="${round(start + i * lineH + fontSize * 0.36)}" font-family="Arial, sans-serif" font-size="${fontSize}" fill="${fill}" text-anchor="${anchor}">${esc(ln)}</text>`)
+    .map((ln, i) => `<text x="${round(x)}" y="${round(start + i * lineH + fontSize * 0.36)}" font-family="${FONT_FAMILY}" font-size="${fontSize}" fill="${fill}" text-anchor="${anchor}">${esc(ln)}</text>`)
     .join('');
 }
 
@@ -111,7 +112,7 @@ function nodeLabel(node: ArchNode, r: ArchNodeRect, stroke: string): string {
   const stereo = STEREOTYPES[node.kind];
   let svg = '';
   if (stereo) {
-    svg += `<text x="${round(r.x + r.w / 2)}" y="${round(r.y + STEREO_FONT + 2)}" font-family="Arial, sans-serif" font-size="${STEREO_FONT}" letter-spacing="0.6" fill="${stroke}" text-anchor="middle">${esc(stereo.toUpperCase())}</text>`;
+    svg += `<text x="${round(r.x + r.w / 2)}" y="${round(r.y + STEREO_FONT + 2)}" font-family="${FONT_FAMILY}" font-size="${STEREO_FONT}" letter-spacing="0.6" fill="${stroke}" text-anchor="middle">${esc(stereo.toUpperCase())}</text>`;
     svg += multiline(node.name || node.id, r.x + r.w / 2, r.y + r.h / 2 + STEREO_FONT / 2 + 2, '#0f172a', NODE_FONT);
   } else if (node.kind === 'person' || node.kind === 'actor') {
     // label below the figure
@@ -157,12 +158,12 @@ export function renderArchitecture(model: ArchitectureModel, themeName = 'defaul
     const labelColor = preset?.labelColor ?? theme.zoneLabel ?? '#232F3E';
     const labelItalic = preset?.labelItalic ? ' font-style="italic"' : '';
     const labelX = preset?.badge ? round(zb.x + 34) : round(zb.x + 12);
-    body += `<text x="${labelX}" y="${round(zb.y + 20)}" font-family="Arial, sans-serif" font-size="13" font-weight="600" fill="${labelColor}"${labelItalic}>${esc(zone.label)}</text>`;
+    body += `<text x="${labelX}" y="${round(zb.y + 20)}" font-family="${FONT_FAMILY}" font-size="13" font-weight="600" fill="${labelColor}"${labelItalic}>${esc(zone.label)}</text>`;
     if (preset?.badge) {
       const bx = round(zb.x + 8), by = round(zb.y + 6);
       body += `<rect x="${bx}" y="${by}" width="24" height="24" rx="2" fill="${preset.badge.fill}"/>`;
       if (preset.badge.glyph) {
-        body += `<text x="${bx + 12}" y="${by + 17}" font-family="Arial, sans-serif" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">${esc(preset.badge.glyph)}</text>`;
+        body += `<text x="${bx + 12}" y="${by + 17}" font-family="${FONT_FAMILY}" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">${esc(preset.badge.glyph)}</text>`;
       }
     }
   }
@@ -179,7 +180,7 @@ export function renderArchitecture(model: ArchitectureModel, themeName = 'defaul
     body += `<path d="${d}" fill="none" stroke="${color}" stroke-width="1.5"${dash} marker-end="url(#${markerEndId})"${markerStart}/>`;
     if (e.label) {
       body += `<rect x="${round(er.labelX - er.labelW / 2)}" y="${round(er.labelY - 8)}" width="${round(er.labelW)}" height="16" fill="${theme.background}" opacity="0.92"/>`;
-      body += `<text x="${round(er.labelX)}" y="${round(er.labelY + 4)}" font-family="Arial, sans-serif" font-size="${LABEL_FONT}" fill="${theme.archEdgeLabel ?? '#334155'}" text-anchor="middle">${esc(e.label)}</text>`;
+      body += `<text x="${round(er.labelX)}" y="${round(er.labelY + 4)}" font-family="${FONT_FAMILY}" font-size="${LABEL_FONT}" fill="${theme.archEdgeLabel ?? '#334155'}" text-anchor="middle">${esc(e.label)}</text>`;
     }
     body += '</g>';
   }
@@ -199,10 +200,10 @@ export function renderArchitecture(model: ArchitectureModel, themeName = 'defaul
         // unknown icon → generic box with «aws.name» tag
         const stroke = nodeStroke(node, theme, model);
         body += `<rect x="${round(r.x)}" y="${round(r.y)}" width="${round(r.w)}" height="${round(r.h)}" rx="4" fill="#ffffff" stroke="${stroke}" stroke-width="1.5"/>`;
-        body += `<text x="${round(r.x + r.w / 2)}" y="${round(r.y + 12)}" font-family="Arial, sans-serif" font-size="8.5" letter-spacing="0.6" fill="${stroke}" text-anchor="middle">${esc('«' + node.icon + '»').toUpperCase()}</text>`;
-        body += `<text x="${round(r.x + r.w / 2)}" y="${round(r.y + r.h / 2 + 4)}" font-family="Arial, sans-serif" font-size="13" fill="#0f172a" text-anchor="middle">${esc(node.name || node.id)}</text>`;
+        body += `<text x="${round(r.x + r.w / 2)}" y="${round(r.y + 12)}" font-family="${FONT_FAMILY}" font-size="8.5" letter-spacing="0.6" fill="${stroke}" text-anchor="middle">${esc('«' + node.icon + '»').toUpperCase()}</text>`;
+        body += `<text x="${round(r.x + r.w / 2)}" y="${round(r.y + r.h / 2 + 4)}" font-family="${FONT_FAMILY}" font-size="13" fill="#0f172a" text-anchor="middle">${esc(node.name || node.id)}</text>`;
       }
-      body += `<text x="${round(r.x + r.w / 2)}" y="${round(r.y + 56 + 14)}" font-family="Arial, sans-serif" font-size="13" fill="#0f172a" text-anchor="middle">${esc(node.name || node.id)}</text>`;
+      body += `<text x="${round(r.x + r.w / 2)}" y="${round(r.y + 56 + 14)}" font-family="${FONT_FAMILY}" font-size="13" fill="#0f172a" text-anchor="middle">${esc(node.name || node.id)}</text>`;
     } else {
       const stroke = nodeStroke(node, theme, model);
       const fill = nodeFill(node, theme, model);

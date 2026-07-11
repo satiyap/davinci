@@ -11,9 +11,11 @@
  * engine stays zero-runtime-dependency: this is data, imported directly.
  */
 
+import { FONT_FAMILY } from '../../core/text';
+
 /** Build a placeholder icon: colored rounded square + centered label text. */
 function icon(color: string, label: string): string {
-  return `<rect x="6" y="6" width="52" height="52" rx="10" fill="${color}" opacity="0.12"/><rect x="6" y="6" width="52" height="52" rx="10" fill="none" stroke="${color}" stroke-width="2"/><text x="32" y="38" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="${color}" text-anchor="middle">${label}</text>`;
+  return `<rect x="6" y="6" width="52" height="52" rx="10" fill="${color}" opacity="0.12"/><rect x="6" y="6" width="52" height="52" rx="10" fill="none" stroke="${color}" stroke-width="2"/><text x="32" y="38" font-family="${FONT_FAMILY}" font-size="15" font-weight="700" fill="${color}" text-anchor="middle">${label}</text>`;
 }
 
 const C = {

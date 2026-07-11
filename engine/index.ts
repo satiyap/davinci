@@ -14,6 +14,7 @@ export { render } from './svg-compat';
 export { calculateLayout, defaultLayoutConfig } from './sequence/layout';
 export type { Layout } from './sequence/layout';
 export { themes, getTheme } from './themes';
+export { FONT_FAMILY, estimateTextWidth, maxLineWidth, wrapText } from './core/text';
 export * from './types';
 
 // ——— new: multi-type dispatch ———

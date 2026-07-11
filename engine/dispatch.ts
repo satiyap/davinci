@@ -9,6 +9,7 @@ import type { DiagramType, DiagramModel, ParseResult, Diagnostic } from './types
 import { parse as parseSequence } from './sequence/parser';
 import { render as renderSequence } from './sequence/svg';
 import { parseWorkflow } from './workflow/parser';
+import { FONT_FAMILY } from './core/text';
 import { renderWorkflow } from './workflow/svg';
 import { parseArchitecture } from './architecture/parser';
 import { renderArchitecture } from './architecture/svg';
@@ -117,7 +118,7 @@ export function renderDiagram(model: DiagramModel, themeName?: string): string {
   const text = escapeXml(msg);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="60" viewBox="0 0 420 60" data-davinci-type="${model.kind}">
 <rect width="100%" height="100%" fill="#fef2f2" />
-<text x="210" y="36" font-family="Arial, sans-serif" font-size="14" fill="#b91c1c" text-anchor="middle">${text}</text>
+<text x="210" y="36" font-family="${FONT_FAMILY}" font-size="14" fill="#b91c1c" text-anchor="middle">${text}</text>
 </svg>`;
 }
 
