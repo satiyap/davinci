@@ -11,13 +11,13 @@ Davinci is a sequence-diagram tool: a plain-text DSL → SVG/PNG. There is
 DSL feature is written once and both front-ends get it.
 
 ```
-davinci/                 the project
-├── engine/              the ONE engine — TS, zero runtime deps, no DOM
-├── web/                 Vue 3 + Vite app; imports @davinci/engine, runs in-browser
-├── cli/                 thin CLI; imports the engine, compiles to one binary via bun
-├── examples/            shared DSL corpus (used by tests and the web app)
-└── docs/dsl-reference.md   the DSL reference
-skills/sequence-diagram/ a pi agent skill that drives the CLI to render diagrams
+(repo root)
+├── engine/                 the ONE engine — TS, zero runtime deps, no DOM
+├── web/                    Vue 3 + Vite app; imports @davinci/engine, runs in-browser
+├── cli/                    thin CLI; imports the engine, compiles to one binary via bun
+├── examples/               shared DSL corpus (used by tests and the web app)
+├── docs/dsl-reference.md   the DSL reference
+└── skills/sequence-diagram/ a pi agent skill that drives the CLI to render diagrams
 ```
 
 ## The golden rule
@@ -56,7 +56,7 @@ rasterization), it belongs in a front-end, not the engine.
 
 1. Change the engine in `engine/` — parser/types first, then layout/render.
 2. Add or extend an example in `examples/` that exercises the feature.
-3. Update `davinci/docs/dsl-reference.md` and mirror it to
+3. Update `docs/dsl-reference.md` and mirror it to
    `skills/sequence-diagram/references/dsl-reference.md`.
 4. Run the checks below. The web app and CLI both pick up the change automatically.
 
@@ -64,13 +64,13 @@ rasterization), it belongs in a front-end, not the engine.
 
 ```bash
 # Engine unit tests + render smoke over every example (from engine/)
-cd davinci/engine && bun test
+cd engine && bun test
 
 # Web still builds and type-checks (from web/)
-cd davinci/web && npm install && npm run build
+cd web && npm install && npm run build
 
 # CLI renders + compiles to a binary (from cli/)
-cd davinci/cli && bun install && bun run build
+cd cli && bun install && bun run build
 ./dist/davinci ../examples/auth.dsl -o /tmp/auth.svg
 ./dist/davinci ../examples/auth.dsl -f png -s 2 -o /tmp/auth.png
 ```
@@ -80,14 +80,14 @@ cd davinci/cli && bun install && bun run build
 Build the CLI once, then render:
 
 ```bash
-cd davinci/cli && bun install && bun run build && cd -      # one-time
-davinci/cli/dist/davinci input.dsl -o output.svg            # SVG
-davinci/cli/dist/davinci input.dsl -f png -s 2 -o out@2x.png  # retina PNG
-bun davinci/cli/src/davinci.ts input.dsl -o output.svg       # SVG, no build
+cd cli && bun install && bun run build && cd -              # one-time
+cli/dist/davinci input.dsl -o output.svg                   # SVG
+cli/dist/davinci input.dsl -f png -s 2 -o out@2x.png       # retina PNG
+bun cli/src/davinci.ts input.dsl -o output.svg             # SVG, no build
 ```
 
 The `sequence-diagram` skill (`skills/sequence-diagram/SKILL.md`) wraps this for
-the pi agent. See `davinci/docs/dsl-reference.md` for the full DSL syntax.
+the pi agent. See `docs/dsl-reference.md` for the full DSL syntax.
 
 ## Repo conventions
 

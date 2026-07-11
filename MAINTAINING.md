@@ -4,7 +4,6 @@ Davinci has **one engine and two front-ends**. This is the whole point of the ar
 a DSL feature is written **once** and both the web app and the CLI get it.
 
 ```
-davinci/
 ├── engine/     ← the ONE engine (TypeScript, zero runtime deps, no DOM)
 ├── web/        ← Vue app; imports @davinci/engine, runs it in the browser
 ├── cli/        ← thin wrapper; imports the engine, compiles to a single binary

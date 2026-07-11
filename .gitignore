@@ -50,13 +50,11 @@ __pycache__/
 coverage/
 .nyc_output/
 
-# AI assistant configs
+# AI assistant local configs (the shared AGENTS.md / CLAUDE.md at the repo
+# root are tracked — they are the canonical agent guide, not local configs)
 .claude/
 .kiro/
 .cursor/
 .windsurf/
 .antigravity/
 .opencode/
-CLAUDE.md
-**/CLAUDE.md
-**/AGENTS.md

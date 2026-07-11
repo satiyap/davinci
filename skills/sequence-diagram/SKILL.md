@@ -20,10 +20,10 @@ See [references/dsl-reference.md](references/dsl-reference.md) for the full DSL 
 From the repository root:
 
 ```bash
-cd davinci/cli && bun install && bun run build && cd -
+cd cli && bun install && bun run build && cd -
 ```
 
-This produces a self-contained executable at `davinci/cli/dist/davinci` (SVG + PNG, no
+This produces a self-contained executable at `cli/dist/davinci` (SVG + PNG, no
 runtime dependencies). Reuse it for every render below.
 
 ## Quick Start
@@ -38,25 +38,25 @@ Paths are relative to the repository root.
 ### SVG output (default)
 
 ```bash
-davinci/cli/dist/davinci input.dsl -o output.svg
+cli/dist/davinci input.dsl -o output.svg
 ```
 
 ### PNG output
 
 ```bash
-davinci/cli/dist/davinci input.dsl -f png -o output.png
+cli/dist/davinci input.dsl -f png -o output.png
 ```
 
 ### Retina PNG (2x scale)
 
 ```bash
-davinci/cli/dist/davinci input.dsl -f png -s 2 -o output.png
+cli/dist/davinci input.dsl -f png -s 2 -o output.png
 ```
 
 ### With theme
 
 ```bash
-davinci/cli/dist/davinci input.dsl -t vivid -o output.svg
+cli/dist/davinci input.dsl -t vivid -o output.svg
 ```
 
 Available themes: `default`, `vivid`, `corporate`, `ocean`, `earth`, `neon`.
@@ -66,7 +66,7 @@ Available themes: `default`, `vivid`, `corporate`, `ocean`, `earth`, `neon`.
 ```bash
 echo 'participant A
 participant B
-A -> B: Hello' | davinci/cli/dist/davinci - -o output.svg
+A -> B: Hello' | cli/dist/davinci - -o output.svg
 ```
 
 ### No-build shortcut (SVG only)
@@ -74,7 +74,7 @@ A -> B: Hello' | davinci/cli/dist/davinci - -o output.svg
 If you only need SVG and don't want to build the binary, run the source with bun:
 
 ```bash
-bun davinci/cli/src/davinci.ts input.dsl -o output.svg
+bun cli/src/davinci.ts input.dsl -o output.svg
 ```
 
 ## CLI Options

@@ -105,7 +105,6 @@ skip the build and render SVG straight from source: `bun cli/src/davinci.ts in.d
 ## Project Structure
 
 ```
-davinci/
 ├── engine/        The one engine — TypeScript parser + layout + SVG renderer (zero deps)
 ├── web/           Vue 3 + Vite app; imports @davinci/engine, runs it in the browser
 ├── cli/           Thin CLI over the engine; compiles to a single binary via bun
