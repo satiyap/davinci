@@ -10,6 +10,8 @@ import { parse as parseSequence } from './sequence/parser';
 import { render as renderSequence } from './sequence/svg';
 import { parseWorkflow } from './workflow/parser';
 import { renderWorkflow } from './workflow/svg';
+import { parseArchitecture } from './architecture/parser';
+import { renderArchitecture } from './architecture/svg';
 import { diag, ErrorCodes, suggestKeyword } from './core/diagnostics';
 
 const DIAGRAM_HEADER = /^\s*diagram\s+(\w+)\s*$/i;
@@ -92,16 +94,9 @@ export function parseDiagram(input: string): DiagramModel {
     return { kind: 'workflow', workflow, diagnostics };
   }
 
-  // architecture — not implemented until Phase 2.
-  const notImpl: Diagnostic = diag(
-    detected.headerLine ?? 1,
-    ErrorCodes.DV0002,
-    'error',
-    `diagram type 'architecture' is not implemented yet.`,
-    'use "diagram sequence" or "diagram workflow" for now.',
-  );
-  const diagnostics = detected.diagnostic ? [detected.diagnostic, notImpl] : [notImpl];
-  return { kind: 'architecture', architecture: { direction: 'LR', diagnostics }, diagnostics };
+  const architecture = parseArchitecture(body);
+  const diagnostics = detected.diagnostic ? [detected.diagnostic, ...architecture.diagnostics] : architecture.diagnostics;
+  return { kind: 'architecture', architecture, diagnostics };
 }
 
 /** Render a `DiagramModel` produced by `parseDiagram`. */
@@ -112,7 +107,10 @@ export function renderDiagram(model: DiagramModel, themeName?: string): string {
   if (model.kind === 'workflow' && model.workflow) {
     return renderWorkflow(model.workflow, themeName);
   }
-  // architecture render nothing yet — emit a minimal error SVG.
+  if (model.kind === 'architecture' && model.architecture) {
+    return renderArchitecture(model.architecture, themeName);
+  }
+  // unreachable — emit a minimal error SVG.
   const msg = model.diagnostics.find((d) => d.severity === 'error')?.message ?? 'Nothing to render';
   const text = escapeXml(msg);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="60" viewBox="0 0 420 60" data-davinci-type="${model.kind}">

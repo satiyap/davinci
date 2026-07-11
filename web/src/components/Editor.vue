@@ -34,6 +34,9 @@ const sequenceDiagramLanguage = StreamLanguage.define({
     if (stream.match(/^(start|stop|task|decision|subprocess|input|output|wait|fork|join)\b/i)) return 'keyword';
     if (stream.match(/^(direction|lane|arrange)\b/i)) return 'keyword';
     if (stream.match(/^end\s+lane\b/i)) return 'controlKeyword';
+    // Architecture keywords
+    if (stream.match(/^(zone|person|actor|service|app|gateway|database|cache|queue|storage|function|external|node|iconpack)\b/i)) return 'keyword';
+    if (stream.match(/^end\s+zone\b/i)) return 'controlKeyword';
 
     // Participant type keywords (all variations)
     if (stream.match(/^(participant|actor|boundary|control|entity|database|collections|queue|rparticipant)\b/i)) return 'keyword';
@@ -221,6 +224,22 @@ const keywords = [
   { label: 'arrange spacing', type: 'keyword', info: 'rankGap [nodeGap] px', apply: 'arrange spacing 60 40' },
   { label: 'arrange quality fast', type: 'keyword', info: 'Use the fast arrange tier', apply: 'arrange quality fast' },
   { label: 'arrange quality tidy', type: 'keyword', info: 'Use the tidy arrange tier', apply: 'arrange quality tidy' },
+  // ——— Architecture diagram keywords ———
+  { label: 'diagram architecture', type: 'keyword', info: 'Architecture diagram (zones + nodes)', apply: 'diagram architecture\n' },
+  { label: 'zone', type: 'keyword', info: 'A nestable container zone', apply: 'zone "Label"\n' },
+  { label: 'end zone', type: 'keyword', info: 'End a zone', apply: 'end zone' },
+  { label: 'person', type: 'keyword', info: 'A person (head + shoulders)', apply: 'person ' },
+  { label: 'service', type: 'keyword', info: 'A service (rounded rect, «service»)', apply: 'service ' },
+  { label: 'app', type: 'keyword', info: 'An app (rounded rect, «app»)', apply: 'app ' },
+  { label: 'gateway', type: 'keyword', info: 'A gateway (hexagon)', apply: 'gateway ' },
+  { label: 'database', type: 'keyword', info: 'A database (vertical cylinder)', apply: 'database ' },
+  { label: 'cache', type: 'keyword', info: 'A cache (cylinder, «cache»)', apply: 'cache ' },
+  { label: 'queue', type: 'keyword', info: 'A queue (horizontal cylinder)', apply: 'queue ' },
+  { label: 'storage', type: 'keyword', info: 'Storage (folded-corner rect)', apply: 'storage ' },
+  { label: 'function', type: 'keyword', info: 'A function (rounded rect, «fn»)', apply: 'function ' },
+  { label: 'external', type: 'keyword', info: 'An external system (dashed rect)', apply: 'external ' },
+  { label: 'node', type: 'keyword', info: 'A generic node (plain rect)', apply: 'node ' },
+  { label: 'iconpack', type: 'keyword', info: 'Declare an icon pack (Phase 3)', apply: 'iconpack aws' },
 ];
 
 const snippets = [

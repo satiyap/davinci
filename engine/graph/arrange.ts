@@ -120,11 +120,16 @@ export function arrange(
   optsIn: Partial<ArrangeOptions> = {},
 ): ArrangeResult {
   const opts: ArrangeOptions = { ...DEFAULT_OPTS, ...optsIn };
-  const itemMap = new Map(items.map((it) => [it.id, it]));
-  const idList = items.map((it) => it.id);
+  // For direction LR, internally swap each item's w/h so the TB pipeline
+  // spaces ranks by max width and within-rank by height; we transpose the
+  // final positions back. This keeps text horizontal (no SVG rotation).
+  const swap = opts.direction === 'LR';
+  const layItems = swap ? items.map((it) => ({ id: it.id, w: it.h, h: it.w })) : items;
+  const itemMap = new Map(layItems.map((it) => [it.id, it]));
+  const idList = layItems.map((it) => it.id);
 
   // 1. Back-edge detection.
-  const { back, forward } = detectBackEdges(items, edges);
+  const { back, forward } = detectBackEdges(layItems, edges);
   const backEdgeSet = new Set<ArrangeEdge>();
   for (const e of edges) if (back.has(`${e.from}->${e.to}`)) backEdgeSet.add(e);
 
@@ -151,7 +156,7 @@ export function arrange(
 
   const repItems: ArrangeItem[] = [];
   const seenRep = new Set<string>();
-  for (const it of items) {
+  for (const it of layItems) {
     const rep = memberToRep.get(it.id) ?? it.id;
     if (seenRep.has(rep)) continue;
     seenRep.add(rep);
@@ -173,7 +178,7 @@ export function arrange(
 
   // Assign each member the group's (representative's) rank.
   const rank = new Map<string, number>();
-  for (const it of items) {
+  for (const it of layItems) {
     const rep = memberToRep.get(it.id) ?? it.id;
     rank.set(it.id, repRank.get(rep) ?? 0);
   }
@@ -186,7 +191,7 @@ export function arrange(
   // Predecessor/successor adjacency (by original forward edges, on real ids).
   const preds = new Map<string, string[]>();
   const succs = new Map<string, string[]>();
-  for (const it of items) {
+  for (const it of layItems) {
     preds.set(it.id, []);
     succs.set(it.id, []);
   }

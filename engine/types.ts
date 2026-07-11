@@ -338,11 +338,58 @@ export interface WorkflowModel {
   diagnostics: Diagnostic[];
 }
 
-/** Architecture model — populated when `kind === 'architecture'`. Fleshed out in Phase 2. */
+export type ArchNodeKind =
+  | 'person'
+  | 'actor'
+  | 'service'
+  | 'app'
+  | 'gateway'
+  | 'database'
+  | 'cache'
+  | 'queue'
+  | 'storage'
+  | 'function'
+  | 'external'
+  | 'node';
+
+export interface ArchZone {
+  id: string;            // synthesized: z0, z1… in declaration order (stable)
+  kind?: string;         // Phase 3: 'vpc' | 'region' | …
+  label: string;
+  fill?: string;
+  parentId?: string;
+  children: string[];   // zone ids
+  nodeIds: string[];
+  lineNumber: number;
+}
+
+export interface ArchNode {
+  id: string;
+  name: string;
+  kind: ArchNodeKind;
+  icon?: string;         // Phase 3: 'aws.lambda'
+  zoneId?: string;
+  fill?: string;
+  border?: { color?: string; width?: number; dash?: string };
+  lineNumber: number;
+}
+
+export interface ArchEdge extends Omit<WfEdge, 'isBack'> {
+  bidirectional?: boolean;
+}
+
+/** Architecture model — populated when `kind === 'architecture'`. Phase 2. */
 export interface ArchitectureModel {
   title?: string;
   direction: 'LR' | 'TB';
   themeName?: string;
+  zones: ArchZone[];
+  nodes: ArchNode[];
+  edges: ArchEdge[];
+  participantLayers?: Map<string, string> | undefined;
+  layerStyles?: Record<string, LayerStyle> | undefined;
+  hints: WfArrangeHints;   // shared arrange-hint shape (§3.1)
+  iconpacks: string[];   // Phase 3
   diagnostics: Diagnostic[];
 }
 
@@ -461,6 +508,12 @@ export interface Theme {
   wfEdgeLabel?: string;
   wfNoteFill?: string;
   wfNoteStroke?: string;
+  // ——— Architecture theme slots (Phase 2; all optional) ———
+  zoneLabel?: string;
+  archNodeFill?: string;
+  archNodeStroke?: string;
+  archEdge?: string;
+  archEdgeLabel?: string;
 }
 
 export interface Position {

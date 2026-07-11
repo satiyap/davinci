@@ -727,4 +727,45 @@ arrange quality fast
 # Notes (left/right only in workflow)
 note right of T: a note`,
   },
+  {
+    title: 'Architecture Diagrams',
+    code: `diagram architecture
+title: Architecture Diagrams
+direction LR
+
+# Node kinds
+person User
+actor Bot
+service "Svc" as S
+app "App" as A
+gateway "GW" as G
+database "DB" as D
+cache C
+queue Q
+storage St
+function F
+external Ext
+node N
+
+# Nestable zones
+zone "Edge"
+  app "Web" as Web
+end zone
+zone "Core"
+  service "API" as API
+  zone "Data"
+    database "Store" as Store
+  end zone
+end zone
+
+# Edges (labels = protocols; <-> allowed; --> dashed = async)
+User -> Web: HTTPS
+Web -> API: REST
+API -> Store: SQL
+API <-> Q: events
+
+# Layers (legend + color groups)
+layer edge Web
+layer data Store`,
+  },
 ];

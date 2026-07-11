@@ -8,7 +8,8 @@ Complete reference for the Davinci DSL. Davinci supports three diagram types —
 
 1. [Diagram Types](#diagram-types)
 2. [Workflow Diagrams](#workflow-diagrams)
-3. [Comments](#comments)
+3. [Architecture Diagrams](#architecture-diagrams)
+4. [Comments](#comments)
 2. [Title](#title)
 3. [Themes](#themes)
 4. [Participants](#participants)
@@ -184,6 +185,114 @@ Stock -> Backorder: no
 Backorder -> Wait
 Wait -> Stock: restocked
 Ship -> Done
+```
+
+---
+
+## Architecture Diagrams
+
+An architecture diagram is declared with `diagram architecture`. It models
+static structure: nestable **zones**, typed **nodes**, and protocol **edges**.
+Layout is edge-driven and recursive (zones are laid out as super-nodes).
+
+### Directives
+
+| Line | Meaning |
+|---|---|
+| `title: <text>` | Diagram title |
+| `direction LR` / `direction TB` | Rank axis. Default `LR` |
+| `theme <name>` | Theme selection |
+| `arrange <hint>` | Auto-arrange constraint (same grammar as workflow) |
+| `layer <name> <ids>` | Assign nodes to a color layer (renders a legend) |
+| `layerstyle ["Label" as] <name> #primary #background` | Define a layer's colors |
+| `iconpack <name>` | Declare an icon pack (Phase 3) |
+
+### Zones
+
+Nestable named containers (max depth 4):
+
+```
+zone "Display Name" [#fill]           # generic zone
+zone vpc "Prod VPC"                    # typed zone (Phase 3; unknown kind → DV2003 warning)
+  ...nodes, nested zones...
+end zone
+```
+
+`end zone` without an open zone is a `DV2001` error. An unclosed zone at EOF
+auto-closes with a `DV2002` warning.
+
+### Nodes
+
+```
+<kind> "Display Name" as Alias [#fill] [#border;width;dash]
+```
+
+| Kind | Shape |
+|---|---|
+| `person` / `actor` | head + shoulders figure, label below |
+| `service` | rounded rect, `«service»` tag |
+| `app` | rounded rect, `«app»` tag |
+| `gateway` | hexagon |
+| `database` | vertical cylinder |
+| `cache` | vertical cylinder, `«cache»` tag |
+| `queue` | horizontal cylinder |
+| `storage` | rect with folded corner |
+| `function` | rounded rect, `«fn»` tag |
+| `external` | dashed-border rect, gray |
+| `node` | plain rect (generic escape hatch) |
+
+Nodes declared inside a zone belong to its innermost open zone. Implicit nodes
+from edges are kind `node` (+ `DV1001` warning).
+
+### Edges
+
+Same grammar as workflow. Labels conventionally name the protocol/verb.
+`-->` is dashed (convention: async). `<->` is allowed and renders arrowheads at
+both ends.
+
+### Arrange hints
+
+Same grammar and semantics as workflow. Endpoint ids are mapped up the zone
+tree to the representative that is a direct child of the enclosing zone; a
+constraint applies to the zone pass in which the representatives are siblings.
+Ids that never become siblings drop with a `DV4002` warning.
+
+### Example
+
+```
+diagram architecture
+title: Payments Platform
+direction LR
+
+person Customer
+external "Stripe" as Stripe
+
+zone "Edge" #E0F2FE
+  app "Web App" as Web
+  gateway "API Gateway" as GW
+end zone
+
+zone "Core" #F0FDF4
+  service "Order Service" as Orders
+  service "Payment Service" as Pay
+  queue "Event Bus" as Bus
+  zone "Data"
+    database "Orders DB" as DB
+    cache Redis
+  end zone
+end zone
+
+Customer -> Web: HTTPS
+Web -> GW: REST
+GW -> Orders: gRPC
+Orders -> DB: SQL
+Orders -> Redis: cache
+Orders --> Bus: publish
+Bus --> Pay: subscribe
+Pay -> Stripe: charge API
+
+layer edge Web, GW
+layer data DB, Redis
 ```
 
 ---

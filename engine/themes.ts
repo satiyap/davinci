@@ -28,6 +28,8 @@ const wfPalette = {
   laneFill: '#F8FAFC', laneLabel: '#475569',
   wfEdge: '#475569', wfEdgeLabel: '#334155',
   wfNoteFill: '#FEF9C3', wfNoteStroke: '#CA8A04',
+  zoneLabel: '#232F3E', archNodeFill: '#ffffff', archNodeStroke: '#0284C7',
+  archEdge: '#475569', archEdgeLabel: '#334155',
 } as const;
 
 export const themes: Record<string, Theme> = {
