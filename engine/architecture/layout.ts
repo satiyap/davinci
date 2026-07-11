@@ -379,15 +379,256 @@ function routeArchEdges(edges: ArchEdge[], nodeRects: Map<string, ArchNodeRect>)
     });
   }
 
-  // Build initial routes with the fanned-out ports.
+  // Build initial routes with the fanned-out ports, choosing an elbow turn that
+  // clears node boxes where possible (H4.2).
+  const allRects = [...nodeRects.values()];
   const routes: ArchEdgeRoute[] = [];
   for (const m of metas) {
     const src = portPoint(m.a, m.srcSide, m.srcPos);
     const dst = portPoint(m.b, m.dstSide, m.dstPos);
-    const points = elbowFor(m.srcSide, m.dstSide, src, dst);
+    const blockers = allRects.filter((r) => r.id !== m.e.from && r.id !== m.e.to);
+    const points = routeClear(m.srcSide, src, dst, blockers);
     routes.push(makeRoute(m.e, points));
   }
+
+  // Sub-item 1 — parallel-run offsets. A 4-point elbow has a mid-corridor: the
+  // vertical segment at x=midX (for horizontal routes) or the horizontal
+  // segment at y=midY (for vertical routes). Elbows whose mid-corridor lands on
+  // the same track would draw on top of each other; nudge each colliding track
+  // 10px apart, keeping the label (anchored to the longest segment) with it.
+  offsetParallelRuns(routes);
+
+  // Sub-item 2 — obstacle avoidance is folded into routeClear above; a final
+  // sweep catches any segment that a parallel-run offset nudged into a box.
+  for (let i = 0; i < routes.length; i++) {
+    const m = metas[i]!;
+    avoidObstacles(routes[i]!, allRects, m.a, m.b);
+  }
   return routes;
+}
+
+/**
+ * Route src→dst as an orthogonal path that clears node boxes (H4.2). Tries, in
+ * order: a straight segment (aligned ports); a single-bend L; a two-bend elbow
+ * whose turn coordinate scans clear channels between box columns/rows, nearest
+ * to the midpoint first. Falls back to the plain mid elbow if nothing is clear
+ * (a later avoidObstacles pass and the crossing metric handle the remainder).
+ */
+function routeClear(srcSide: Side, src: Pt, dst: Pt, boxes: ArchNodeRect[]): Pt[] {
+  const vertPort = isVertical(srcSide); // left/right port → first run is horizontal
+  // Aligned: a straight segment.
+  if (vertPort && Math.abs(src.y - dst.y) <= 0.5 && hClear(src.y, src.x, dst.x, boxes)) return [src, dst];
+  if (!vertPort && Math.abs(src.x - dst.x) <= 0.5 && vClear(src.x, src.y, dst.y, boxes)) return [src, dst];
+
+  if (vertPort) {
+    // Horizontal-first: turn at some x between the ports.
+    const cands = channelXs(src, dst, boxes);
+    for (const x of cands) {
+      if (hClear(src.y, src.x, x, boxes) && vClear(x, src.y, dst.y, boxes) && hClear(dst.y, x, dst.x, boxes)) {
+        return dedupe([src, { x, y: src.y }, { x, y: dst.y }, dst]);
+      }
+    }
+    // No clear turn column (an obstacle spans the whole middle, e.g. a skip
+    // edge over an intervening rank). Route through a clear horizontal channel:
+    // drop from src to a gap row, run across, rise into dst.
+    for (const y of channelYs(src, dst, boxes)) {
+      if (vClear(src.x, src.y, y, boxes) && hClear(y, src.x, dst.x, boxes) && vClear(dst.x, y, dst.y, boxes)) {
+        return dedupe([src, { x: src.x, y }, { x: dst.x, y }, dst]);
+      }
+    }
+    const midX = (src.x + dst.x) / 2;
+    return dedupe([src, { x: midX, y: src.y }, { x: midX, y: dst.y }, dst]);
+  }
+  // Vertical-first: turn at some y between the ports.
+  const cands = channelYs(src, dst, boxes);
+  for (const y of cands) {
+    if (vClear(src.x, src.y, y, boxes) && hClear(y, src.x, dst.x, boxes) && vClear(dst.x, y, dst.y, boxes)) {
+      return dedupe([src, { x: src.x, y }, { x: dst.x, y }, dst]);
+    }
+  }
+  // No clear turn row: route through a clear vertical channel.
+  for (const x of channelXs(src, dst, boxes)) {
+    if (hClear(src.y, src.x, x, boxes) && vClear(x, src.y, dst.y, boxes) && hClear(dst.y, x, dst.x, boxes)) {
+      return dedupe([src, { x, y: src.y }, { x, y: dst.y }, dst]);
+    }
+  }
+  const midY = (src.y + dst.y) / 2;
+  return dedupe([src, { x: src.x, y: midY }, { x: dst.x, y: midY }, dst]);
+}
+
+/** Drop consecutive duplicate/collinear points from a polyline. */
+function dedupe(points: Pt[]): Pt[] {
+  const out: Pt[] = [];
+  for (const p of points) {
+    const last = out[out.length - 1];
+    if (last && Math.abs(last.x - p.x) < 0.5 && Math.abs(last.y - p.y) < 0.5) continue;
+    out.push(p);
+  }
+  return out.length >= 2 ? out : points;
+}
+
+/** Candidate vertical-channel x's (turn columns), nearest to the midpoint first. */
+function channelXs(src: Pt, dst: Pt, boxes: ArchNodeRect[]): number[] {
+  const M = INFLATE + 2;
+  const mid = (src.x + dst.x) / 2;
+  const set = new Set<number>([mid]);
+  for (const r of boxes) { set.add(r.x - M); set.add(r.x + r.w + M); }
+  const lo = Math.min(src.x, dst.x) - 1, hi = Math.max(src.x, dst.x) + 1;
+  return [...set].filter((x) => x >= lo && x <= hi).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
+}
+/** Candidate horizontal-channel y's (turn rows). Includes gap rows past every
+ *  box (not just between the ports) so skip edges can escape to a clear lane. */
+function channelYs(src: Pt, dst: Pt, boxes: ArchNodeRect[]): number[] {
+  const M = INFLATE + 2;
+  const mid = (src.y + dst.y) / 2;
+  const set = new Set<number>([mid]);
+  for (const r of boxes) { set.add(r.y - M); set.add(r.y + r.h + M); }
+  return [...set].sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
+}
+
+const INFLATE = 8;
+
+/** Does segment p→q intersect the axis-aligned box (inflated)? */
+function segIntersectsBox(p: Pt, q: Pt, r: ArchNodeRect): boolean {
+  const x0 = r.x - INFLATE, y0 = r.y - INFLATE, x1 = r.x + r.w + INFLATE, y1 = r.y + r.h + INFLATE;
+  const minX = Math.min(p.x, q.x), maxX = Math.max(p.x, q.x);
+  const minY = Math.min(p.y, q.y), maxY = Math.max(p.y, q.y);
+  if (maxX < x0 || minX > x1 || maxY < y0 || minY > y1) return false;
+  return maxX > x0 && minX < x1 && maxY > y0 && minY < y1;
+}
+
+/**
+ * Detour a route around node obstacles (H4.2). Rather than nibble around one
+ * box at a time (which compounds into a mess in dense columns), each pass
+ * reroutes a blocked orthogonal segment to a single channel that is clear
+ * across the segment's whole span. At most 2 detours per edge; after that we
+ * keep the crossing (metrics count it) rather than risk an unbounded loop.
+ */
+function avoidObstacles(route: ArchEdgeRoute, obstacles: ArchNodeRect[], a: ArchNodeRect, b: ArchNodeRect): void {
+  const blocks = (r: ArchNodeRect) =>
+    r !== a && r !== b && r.id !== route.edge.from && r.id !== route.edge.to;
+  const candidates = obstacles.filter(blocks);
+  let detours = 0;
+  for (let pass = 0; pass < 4 && detours < 2; pass++) {
+    let changed = false;
+    for (let i = 0; i < route.points.length - 1; i++) {
+      const p = route.points[i]!, q = route.points[i + 1]!;
+      if (!candidates.some((r) => segIntersectsBox(p, q, r))) continue;
+      const detour = channelDetour(p, q, candidates);
+      if (!detour) continue;
+      route.points.splice(i + 1, 0, ...detour);
+      detours++;
+      changed = true;
+      break;
+    }
+    if (!changed) break;
+  }
+  if (detours > 0) reanchorLabel(route);
+}
+
+/** Is the horizontal span [x0,x1] at height y clear of every box? */
+function hClear(y: number, x0: number, x1: number, boxes: ArchNodeRect[]): boolean {
+  const lo = Math.min(x0, x1), hi = Math.max(x0, x1);
+  for (const r of boxes) {
+    if (y > r.y - INFLATE && y < r.y + r.h + INFLATE && hi > r.x - INFLATE && lo < r.x + r.w + INFLATE) return false;
+  }
+  return true;
+}
+/** Is the vertical span [y0,y1] at x clear of every box? */
+function vClear(x: number, y0: number, y1: number, boxes: ArchNodeRect[]): boolean {
+  const lo = Math.min(y0, y1), hi = Math.max(y0, y1);
+  for (const r of boxes) {
+    if (x > r.x - INFLATE && x < r.x + r.w + INFLATE && hi > r.y - INFLATE && lo < r.y + r.h + INFLATE) return false;
+  }
+  return true;
+}
+
+/**
+ * Two waypoints that reroute orthogonal segment p→q to a channel that is clear
+ * across the whole span. Candidate channels are just past the top/bottom (or
+ * left/right) edge of every box the segment crosses; the nearest fully-clear
+ * one wins. Returns null if none is clear (caller keeps the crossing).
+ */
+function channelDetour(p: Pt, q: Pt, boxes: ArchNodeRect[]): Pt[] | null {
+  const M = INFLATE + 2;
+  if (Math.abs(p.y - q.y) < 0.5) {
+    const hits = boxes.filter((r) => segIntersectsBox(p, q, r));
+    const cands: number[] = [];
+    for (const r of hits) { cands.push(r.y - M); cands.push(r.y + r.h + M); }
+    cands.sort((u, v) => Math.abs(u - p.y) - Math.abs(v - p.y));
+    for (const y of cands) {
+      if (hClear(y, p.x, q.x, boxes) && vClear(p.x, p.y, y, boxes) && vClear(q.x, q.y, y, boxes)) {
+        return [{ x: p.x, y }, { x: q.x, y }];
+      }
+    }
+    return null;
+  }
+  if (Math.abs(p.x - q.x) < 0.5) {
+    const hits = boxes.filter((r) => segIntersectsBox(p, q, r));
+    const cands: number[] = [];
+    for (const r of hits) { cands.push(r.x - M); cands.push(r.x + r.w + M); }
+    cands.sort((u, v) => Math.abs(u - p.x) - Math.abs(v - p.x));
+    for (const x of cands) {
+      if (vClear(x, p.y, q.y, boxes) && hClear(p.y, p.x, x, boxes) && hClear(q.y, q.x, x, boxes)) {
+        return [{ x, y: p.y }, { x, y: q.y }];
+      }
+    }
+    return null;
+  }
+  return null;
+}
+
+/** Round a coordinate to a 10px bucket for grouping near-collinear corridors. */
+function bucket(v: number): number { return Math.round(v / 10) * 10; }
+
+/**
+ * Spread elbow mid-corridors that share a track (H4.1). For each 4-point elbow
+ * we identify its middle segment and group by orientation + bucketed position;
+ * colliding members are offset 10px apart symmetrically around the original.
+ */
+function offsetParallelRuns(routes: ArchEdgeRoute[]): void {
+  interface Corridor { route: ArchEdgeRoute; vertical: boolean; key: string; }
+  const byTrack = new Map<string, Corridor[]>();
+  for (const r of routes) {
+    if (r.points.length !== 4) continue; // only elbows have a mid-corridor
+    const [, p1, p2] = r.points;
+    const vertical = Math.abs(p1!.x - p2!.x) < 0.5; // mid segment runs vertically
+    const track = vertical ? p1!.x : p1!.y;
+    const key = `${vertical ? 'V' : 'H'}:${bucket(track)}`;
+    if (!byTrack.has(key)) byTrack.set(key, []);
+    byTrack.get(key)!.push({ route: r, vertical, key });
+  }
+  const PITCH = 10;
+  for (const members of byTrack.values()) {
+    if (members.length < 2) continue;
+    // Deterministic order: by the endpoints' string key.
+    members.sort((a, b) =>
+      (a.route.edge.from + a.route.edge.to).localeCompare(b.route.edge.from + b.route.edge.to));
+    const n = members.length;
+    members.forEach((c, i) => {
+      const delta = (i - (n - 1) / 2) * PITCH;
+      if (delta === 0) return;
+      const [, p1, p2] = c.route.points;
+      if (c.vertical) { p1!.x += delta; p2!.x += delta; }
+      else { p1!.y += delta; p2!.y += delta; }
+      // Re-anchor the label onto the (possibly shifted) longest segment.
+      reanchorLabel(c.route);
+    });
+  }
+}
+
+/** Recompute label anchor after a route's geometry changed. */
+function reanchorLabel(route: ArchEdgeRoute): void {
+  const points = route.points;
+  let bestI = 0, bestLen = -1;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p = points[i]!, q = points[i + 1]!;
+    const len = Math.abs(q.x - p.x) + Math.abs(q.y - p.y);
+    if (len > bestLen) { bestLen = len; bestI = i; }
+  }
+  const p = points[bestI]!, q = points[bestI + 1]!;
+  route.labelX = (p.x + q.x) / 2;
+  route.labelY = (p.y + q.y) / 2 - 6;
 }
 
 /** A port point on a node side at the given perpendicular position. */

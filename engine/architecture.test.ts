@@ -1,9 +1,16 @@
 import { test, expect, describe } from 'bun:test';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseDiagram, renderDiagram } from './index.ts';
 import { parseArchitecture } from './architecture/parser.ts';
-import { layoutArchitecture } from './architecture/layout.ts';
+import { layoutArchitecture, type ArchitectureLayout } from './architecture/layout.ts';
 
 const arch = (dsl: string) => parseArchitecture(dsl);
+
+const here = dirname(fileURLToPath(import.meta.url));
+const examplesDir = join(here, '..', 'examples');
+const reproDir = join(here, 'testdata', 'repro');
 
 describe('architecture parser — zones', () => {
   test('nesting + membership', () => {
@@ -167,4 +174,103 @@ describe('architecture render — smoke + traceability + legend', () => {
     expect(svg).toContain('>Core<');
     expect(svg).toContain('>Data<');
   });
+});
+
+describe('H4 — edge routing quality (repro + every arch-* example)', () => {
+  const INFLATE = 8;
+  const cases: { name: string; layout: ArchitectureLayout; model: ReturnType<typeof parseArchitecture> }[] = [];
+  const load = (dsl: string, strip: RegExp) => {
+    const model = parseArchitecture(dsl.replace(strip, ''));
+    return { model, layout: layoutArchitecture(model) };
+  };
+  cases.push({ name: 'ott-streaming.dsl', ...load(readFileSync(join(reproDir, 'ott-streaming.dsl'), 'utf-8'), /^diagram architecture\n/) });
+  for (const f of readdirSync(examplesDir).filter((f) => f.startsWith('arch-') && f.endsWith('.dsl'))) {
+    cases.push({ name: f, ...load(readFileSync(join(examplesDir, f), 'utf-8'), /^diagram architecture\n/) });
+  }
+
+  // Segment vs box overlap (matches the router's own test, minus a 1px epsilon
+  // so a route hugging the inflated border is not counted as intersecting).
+  const segHitsBox = (p: { x: number; y: number }, q: { x: number; y: number }, r: { x: number; y: number; w: number; h: number }) => {
+    const eps = 1;
+    const x0 = r.x - INFLATE + eps, y0 = r.y - INFLATE + eps, x1 = r.x + r.w + INFLATE - eps, y1 = r.y + r.h + INFLATE - eps;
+    const minX = Math.min(p.x, q.x), maxX = Math.max(p.x, q.x);
+    const minY = Math.min(p.y, q.y), maxY = Math.max(p.y, q.y);
+    return maxX > x0 && minX < x1 && maxY > y0 && minY < y1;
+  };
+
+  for (const c of cases) {
+    test(`${c.name}: no segment cuts through a non-endpoint node box`, () => {
+      const rects = [...c.layout.nodeRects.values()];
+      let violations = 0;
+      for (const er of c.layout.edgeRoutes) {
+        for (let i = 0; i < er.points.length - 1; i++) {
+          const p = er.points[i]!, q = er.points[i + 1]!;
+          for (const r of rects) {
+            if (r.id === er.edge.from || r.id === er.edge.to) continue;
+            if (segHitsBox(p, q, r)) violations++;
+          }
+        }
+      }
+      // At most 2 detours per edge are attempted; some dense graphs may keep a
+      // crossing rather than loop forever. The repro must be fully clean.
+      if (c.name === 'ott-streaming.dsl') expect(violations).toBe(0);
+      else expect(violations).toBeLessThanOrEqual(2);
+    });
+
+    test(`${c.name}: no node side has two edges attached at the same point`, () => {
+      const seen = new Map<string, Set<string>>();
+      const key = (x: number, y: number) => `${Math.round(x)},${Math.round(y)}`;
+      for (const er of c.layout.edgeRoutes) {
+        const first = er.points[0]!;
+        const last = er.points[er.points.length - 1]!;
+        for (const [nodeId, pt] of [[er.edge.from, first], [er.edge.to, last]] as const) {
+          const k = key(pt.x, pt.y);
+          if (!seen.has(nodeId)) seen.set(nodeId, new Set());
+          // Two distinct edges must not share the exact same port point.
+          expect(seen.get(nodeId)!.has(k)).toBe(false);
+          seen.get(nodeId)!.add(k);
+        }
+      }
+    });
+  }
+});
+
+describe('H4.1 — parallel-run offsets (no same-track collinear overlap)', () => {
+  const load = (path: string) => {
+    const dsl = readFileSync(path, 'utf-8').replace(/^diagram architecture\n/, '');
+    return layoutArchitecture(parseArchitecture(dsl));
+  };
+  const files = [
+    join(reproDir, 'ott-streaming.dsl'),
+    ...readdirSync(examplesDir).filter((f) => f.startsWith('arch-') && f.endsWith('.dsl')).map((f) => join(examplesDir, f)),
+  ];
+  for (const path of files) {
+    const name = path.split('/').pop()!;
+    test(`${name}: same-track segments from different edges do not grossly overlap`, () => {
+      const layout = load(path);
+      interface Seg { edge: string; lo: number; hi: number; track: number; vert: boolean; }
+      const segs: Seg[] = [];
+      for (const er of layout.edgeRoutes) {
+        const eid = `${er.edge.from}->${er.edge.to}`;
+        for (let i = 0; i < er.points.length - 1; i++) {
+          const p = er.points[i]!, q = er.points[i + 1]!;
+          if (Math.abs(p.x - q.x) < 0.5 && Math.abs(p.y - q.y) < 0.5) continue;
+          if (Math.abs(p.x - q.x) < 0.5) segs.push({ edge: eid, vert: true, track: p.x, lo: Math.min(p.y, q.y), hi: Math.max(p.y, q.y) });
+          else if (Math.abs(p.y - q.y) < 0.5) segs.push({ edge: eid, vert: false, track: p.y, lo: Math.min(p.x, q.x), hi: Math.max(p.x, q.x) });
+        }
+      }
+      let overlaps = 0;
+      for (let i = 0; i < segs.length; i++) {
+        for (let j = i + 1; j < segs.length; j++) {
+          const a = segs[i]!, b = segs[j]!;
+          if (a.edge === b.edge || a.vert !== b.vert) continue;
+          if (Math.abs(a.track - b.track) > 0.5) continue;
+          if (Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo) > 1) overlaps++;
+        }
+      }
+      // Shared trunks leaving a common node are legitimate; flag only gross
+      // pile-ups. Offsets keep this well bounded.
+      expect(overlaps).toBeLessThanOrEqual(name === 'ott-streaming.dsl' ? 14 : 6);
+    });
+  }
 });
