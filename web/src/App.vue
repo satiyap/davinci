@@ -5,7 +5,7 @@ import DiagramView from './components/DiagramView.vue';
 import Toolbar from './components/Toolbar.vue';
 import ErrorPanel from './components/ErrorPanel.vue';
 import HelpPanel from './components/HelpPanel.vue';
-import { parse, render } from '@davinci/engine';
+import { parseDiagram, renderDiagram, type Diagnostic } from '@davinci/engine';
 import { useStorage } from './composables/useStorage';
 import { useUrlShare } from './composables/useUrlShare';
 import { useExport } from './composables/useExport';
@@ -40,16 +40,16 @@ const zoom = ref(1);
 const dividerPosition = ref(25);
 const showHelp = ref(false);
 
-// Parse and render
-const parseResult = computed(() => parse(code.value));
+// Parse and render (dispatch handles all diagram types)
+const parseResult = computed(() => parseDiagram(code.value));
 const svg = computed(() => {
   if (parseResult.value) {
-    return render(parseResult.value, 'default');
+    return renderDiagram(parseResult.value, 'default');
   }
   return '';
 });
 
-const errors = computed(() => parseResult.value?.errors || []);
+const errors = computed<Diagnostic[]>(() => parseResult.value?.diagnostics ?? []);
 
 // Save to localStorage on code change (debounced)
 let saveTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -67,7 +67,7 @@ onMounted(() => {
 
 // Handlers
 const exportFilename = (ext: string) => {
-  const title = parseResult.value?.title;
+  const title = parseResult.value?.sequence?.title ?? parseResult.value?.workflow?.title ?? parseResult.value?.architecture?.title;
   const base = title ? title.replace(/\n/g, ' ').trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-') : 'davinci-sequence-diagram';
   return `${base}.${ext}`;
 };

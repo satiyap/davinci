@@ -1,12 +1,16 @@
 import { ref, computed, watch } from 'vue';
-import { parse, type ParseResult } from '@davinci/engine';
+import {
+  parseDiagram,
+  renderDiagram,
+  type DiagramModel,
+} from '@davinci/engine';
 
 export function useParser(initialCode: string = '') {
   const code = ref(initialCode);
-  const parseResult = ref<ParseResult | null>(null);
+  const model = ref<DiagramModel | null>(null);
 
   const doParse = () => {
-    parseResult.value = parse(code.value);
+    model.value = parseDiagram(code.value);
   };
 
   // Initial parse
@@ -16,16 +20,22 @@ export function useParser(initialCode: string = '') {
   watch(code, doParse);
 
   const hasErrors = computed(() => {
-    return parseResult.value ? parseResult.value.errors.length > 0 : false;
+    return model.value ? model.value.diagnostics.some((d) => d.severity === 'error') : false;
   });
 
   const errors = computed(() => {
-    return parseResult.value?.errors || [];
+    return model.value?.diagnostics ?? [];
+  });
+
+  const svg = computed(() => {
+    return model.value ? renderDiagram(model.value, 'default') : '';
   });
 
   return {
     code,
-    parseResult,
+    model,
+    parseResult: model, // back-compat alias for legacy consumers
+    svg,
     hasErrors,
     errors,
   };

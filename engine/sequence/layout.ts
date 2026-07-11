@@ -1,41 +1,5 @@
-import type { ParseResult, LayoutConfig, Position } from './types';
-
-/** Estimate text width in pixels (approximate for Arial 12px) */
-function estimateTextWidth(text: string, fontSize: number = 12): number {
-  // Strip formatting markers for width estimation
-  const clean = text.replace(/\*\*(.+?)\*\*/g, '$1')
-    .replace(/\/\/(.+?)\/\//g, '$1')
-    .replace(/__(.+?)__/g, '$1')
-    .replace(/~~(.+?)~~/g, '$1')
-    .replace(/"(.+?)"/g, '$1');
-  return clean.length * fontSize * 0.6;
-}
-
-/** Get the widest line width from potentially multiline text */
-function maxLineWidth(text: string, fontSize: number = 12): number {
-  return Math.max(...text.split('\n').map(l => estimateTextWidth(l, fontSize)));
-}
-
-/** Word-wrap text so no line exceeds maxWidth pixels at given fontSize */
-function wrapText(text: string, maxWidth: number, fontSize: number = 12): string {
-  return text.split('\n').map(line => {
-    if (estimateTextWidth(line, fontSize) <= maxWidth) return line;
-    const words = line.split(/\s+/);
-    const lines: string[] = [];
-    let cur = '';
-    for (const w of words) {
-      const test = cur ? cur + ' ' + w : w;
-      if (estimateTextWidth(test, fontSize) > maxWidth && cur) {
-        lines.push(cur);
-        cur = w;
-      } else {
-        cur = test;
-      }
-    }
-    if (cur) lines.push(cur);
-    return lines.join('\n');
-  }).join('\n');
-}
+import type { ParseResult, LayoutConfig, Position } from '../types';
+import { maxLineWidth, wrapText } from '../core/text';
 
 export const defaultLayoutConfig: LayoutConfig = {
   participantWidth: 100,
@@ -79,7 +43,7 @@ export interface Layout {
   createdAt: Map<string, number>; // participant -> element index where created
   destroyedAt: Map<string, number>; // participant -> y position of destruction
   boxRegions: { startIndex: number; endIndex: number; title?: string; color?: string; participants: string[] }[];
-  groupRegions: { startIndex: number; endIndex: number; label: string; color?: string; border?: import('./types').LifelineStyle; participants: string[] }[];
+  groupRegions: { startIndex: number; endIndex: number; label: string; color?: string; border?: import('../types').LifelineStyle; participants: string[] }[];
   frameRegion?: { startY: number; endY: number; title: string; color?: string };
   bottomParticipants: boolean;
 }
@@ -245,7 +209,7 @@ export function calculateLayout(parseResult: ParseResult, config: LayoutConfig =
   // Track boxes and groups
   const boxStack: { startIndex: number; participants: string[]; title?: string; color?: string }[] = [];
   const boxRegions: Layout['boxRegions'] = [];
-  const groupStack: { startIndex: number; participants: string[]; label: string; color?: string; border?: import('./types').LifelineStyle }[] = [];
+  const groupStack: { startIndex: number; participants: string[]; label: string; color?: string; border?: import('../types').LifelineStyle }[] = [];
   const groupRegions: Layout['groupRegions'] = [];
   let frameRegion: Layout['frameRegion'] | undefined;
   let frameStartY = 0;
@@ -403,7 +367,7 @@ export function calculateLayout(parseResult: ParseResult, config: LayoutConfig =
       }
 
       case 'delay': {
-        const delayText = (element as import('./types').Delay).text || '...';
+        const delayText = (element as import('../types').Delay).text || '...';
         const delayLines = delayText.split('\n').length;
         const delayH = Math.max(spacing.defaultSpacePixels, delayLines * lineH(fontSize.note) + lineH(fontSize.body));
         elementPositions.set(index, { y: currentY, height: delayH });

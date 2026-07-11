@@ -1,13 +1,14 @@
-import type { ParseResult, LayoutConfig, ActiveActivation, Message, Theme } from './types';
+import type { ParseResult, LayoutConfig, ActiveActivation, Message, Theme } from '../types';
 import { calculateLayout, defaultLayoutConfig } from './layout';
-import { getTheme } from './themes';
+import { getTheme } from '../themes';
 import {
   createArrowHead, createStartMarker,
   renderParticipantBox, renderLifeline, renderMessage, renderNote,
   renderActivation, renderFragment, renderFragmentDivider,
   renderDivider, renderDividerDelay, renderDividerTear, renderDelay, renderDestroyX, renderReference,
-  renderBoxRegion, renderGroupRegion, renderFrame, escapeXml, renderMultilineText,
+  renderBoxRegion, renderGroupRegion, renderFrame, renderMultilineText,
 } from './svg-helpers';
+import { renderLayerLegend } from '../core/legend';
 
 export function render(
   parseResult: ParseResult,
@@ -219,7 +220,7 @@ export function render(
   });
 
   // Track fragments for proper sizing
-  const fragmentStack: { startY: number; type: string; label: string; index: number; style?: import('./types').ElementStyle; minX: number; maxX: number; dividers: { y: number; label: string }[] }[] = [];
+  const fragmentStack: { startY: number; type: string; label: string; index: number; style?: import('../types').ElementStyle; minX: number; maxX: number; dividers: { y: number; label: string }[] }[] = [];
   const fragmentRenders: string[] = [];
 
   /** Expand fragment bounds to include an x-range */
@@ -388,11 +389,11 @@ export function render(
       }
 
       case 'delay':
-        svg += renderDelay(config.padding, pos.y, layout.width - config.padding * 2, pos.height, theme, (element as import('./types').Delay).text);
+        svg += renderDelay(config.padding, pos.y, layout.width - config.padding * 2, pos.height, theme, (element as import('../types').Delay).text);
         break;
 
       case 'autonumber': {
-        const an = element as import('./types').Autonumber;
+        const an = element as import('../types').Autonumber;
         if (an.resume) {
           autonumberEnabled = true;
           autonumberCurrent = autonumberLast + autonumberIncrement;
@@ -476,42 +477,17 @@ export function render(
   // Add fragments (rendered behind other elements but on top of background)
   const bgRect = `<rect width="100%" height="100%" fill="${theme.background}" />`;
 
-  // Render layer legend if layers are used
-  let legendSvg = '';
-  let legendHeight = 0;
+  // Render layer legend if layers are used (extracted to core/legend.ts)
+  const usedLayers = new Map<string, import('../types').LayerStyle>();
   if (parseResult.participantLayers?.size) {
-    const usedLayers = new Map<string, import('./types').LayerStyle>();
     for (const layerName of parseResult.participantLayers.values()) {
       const ls = mergedLayers[layerName];
       if (ls && !usedLayers.has(layerName)) usedLayers.set(layerName, ls);
     }
-    if (usedLayers.size > 0) {
-      const swatchW = 16, swatchH = 16, fontSize = 13, itemGap = 28, swatchTextGap = 8;
-      const charWidth = fontSize * 0.62;
-      const titleCase = (s: string) => s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\b\w/g, c => c.toUpperCase());
-      const legendY = layout.height + 12;
-
-      // Calculate total width to center the legend
-      let totalW = 0;
-      for (const [name, ls] of usedLayers) {
-        const display = ls.label || titleCase(name);
-        totalW += swatchW + swatchTextGap + display.length * charWidth + itemGap;
-      }
-      totalW -= itemGap; // no trailing gap
-
-      let lx = Math.max(config.padding, (layout.width - totalW) / 2);
-      const textY = legendY + swatchH / 2 + fontSize * 0.35;
-
-      legendSvg += `<line x1="${config.padding}" y1="${legendY - 8}" x2="${layout.width - config.padding}" y2="${legendY - 8}" stroke="#e5e7eb" stroke-width="1"/>`;
-      for (const [name, ls] of usedLayers) {
-        const display = ls.label || titleCase(name);
-        legendSvg += `<rect x="${lx}" y="${legendY}" width="${swatchW}" height="${swatchH}" rx="3" fill="${ls.background}" stroke="${ls.primary}" stroke-width="1.5"/>`;
-        legendSvg += `<text x="${lx + swatchW + swatchTextGap}" y="${textY}" font-family="Arial, sans-serif" font-size="${fontSize}" fill="${theme.messageText}">${escapeXml(display)}</text>`;
-        lx += swatchW + swatchTextGap + display.length * charWidth + itemGap;
-      }
-      legendHeight = 48;
-    }
   }
+  const legend = renderLayerLegend(usedLayers, layout.height, layout.width, config.padding, theme);
+  const legendSvg = legend.svg;
+  const legendHeight = legend.height;
 
   const totalHeight = layout.height + legendHeight;
   const finalSvg = bgRect + lifelineSvg + fragmentRenders.join('') + svg + legendSvg;

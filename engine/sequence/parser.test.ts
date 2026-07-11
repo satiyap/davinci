@@ -2,11 +2,11 @@ import { test, expect, describe } from 'bun:test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { parse, render, themes, getTheme } from './index.ts';
-import type { Message } from './index.ts';
+import { parse, render, themes, getTheme } from '../index.ts';
+import type { Message } from '../index.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const examplesDir = join(here, '..', 'examples');
+const examplesDir = join(here, '..', '..', 'examples');
 
 describe('parser — participants', () => {
   test('explicit participants', () => {

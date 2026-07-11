@@ -1,5 +1,17 @@
 // Sequence Diagram Types
 
+/** A structured diagnostic, emitted by every diagram-type parser. */
+export interface Diagnostic {
+  line: number;                 // 1-based
+  column?: number;              // 1-based, when cheaply known
+  severity: 'error' | 'warning';
+  code: string;                 // stable, e.g. 'DV0001'
+  message: string;              // human-readable, complete sentence
+  hint?: string;                // actionable fix, e.g. 'did you mean "participant"?'
+}
+
+export type DiagramType = 'sequence' | 'workflow' | 'architecture';
+
 export type ArrowType = 'solid' | 'dashed';
 export type ArrowHead = 'filled' | 'open' | 'cross' | 'circle' | 'none';
 
@@ -236,6 +248,8 @@ export interface ParseResult {
   participants: Participant[];
   elements: DiagramElement[];
   errors: ParseError[];
+  /** Structured diagnostics (errors + warnings) — the underlying representation. */
+  diagnostics?: Diagnostic[];
   bottomParticipants?: boolean;
   participantSpacing?: { mode: 'min' | 'abs'; value: number };
   lifelineStyle?: LifelineStyle;
@@ -247,6 +261,36 @@ export interface ParseResult {
   themeName?: string;
   participantStyle?: { fill?: string; border?: { color?: string; width?: number; dash?: string } };
   messageStyle?: { color?: string; width?: number; dash?: string };
+}
+
+// ——— Dispatch: the multi-diagram-type model (Phase 0+) ———
+
+/**
+ * Workflow model — populated when `kind === 'workflow'`. Fleshed out in Phase 1.
+ * Kept as a forward stub so the dispatch model is stable across phases.
+ */
+export interface WorkflowModel {
+  title?: string;
+  direction: 'TB' | 'LR';
+  themeName?: string;
+  diagnostics: Diagnostic[];
+}
+
+/** Architecture model — populated when `kind === 'architecture'`. Fleshed out in Phase 2. */
+export interface ArchitectureModel {
+  title?: string;
+  direction: 'LR' | 'TB';
+  themeName?: string;
+  diagnostics: Diagnostic[];
+}
+
+/** The unified, dispatchable diagram model. */
+export interface DiagramModel {
+  kind: DiagramType;
+  sequence?: ParseResult;            // when kind === 'sequence'
+  workflow?: WorkflowModel;          // when kind === 'workflow'
+  architecture?: ArchitectureModel;   // when kind === 'architecture'
+  diagnostics: Diagnostic[];         // merged errors + warnings, all types
 }
 
 // Renderer types

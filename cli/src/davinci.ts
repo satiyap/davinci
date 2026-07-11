@@ -3,7 +3,7 @@
 // Same engine the web app runs; here it renders to SVG (and PNG via WASM).
 
 import { readFileSync, writeFileSync } from 'node:fs';
-import { parse, render, themes } from '../../engine/index.ts';
+import { parseDiagram, renderDiagram, themes } from '../../engine/index.ts';
 
 const VERSION = '1.0.0';
 const VALID_THEMES = Object.keys(themes);
@@ -81,10 +81,14 @@ async function main(): Promise<void> {
     return;
   }
 
-  const parseResult = parse(dsl);
-  for (const e of parseResult.errors) console.error(`Line ${e.line}: ${e.message}`);
+  const model = parseDiagram(dsl);
+  for (const d of model.diagnostics) {
+    const sev = d.severity === 'error' ? 'error' : 'warning';
+    const hint = d.hint ? ` (hint: ${d.hint})` : '';
+    console.error(`line ${d.line} [${d.code}] ${sev}: ${d.message}${hint}`);
+  }
 
-  const svg = render(parseResult, themeName);
+  const svg = renderDiagram(model, themeName);
 
   if (format === 'png') {
     const png = await toPng(svg, scale);

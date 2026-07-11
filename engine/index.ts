@@ -1,12 +1,21 @@
-// Davinci sequence-diagram engine — the single source of truth.
+// Davinci engine — the single source of truth.
 //
 // Pure TypeScript with zero runtime dependencies. Consumed by both the web app
 // (in the browser) and the CLI (via Node/Bun). No DOM APIs are used, so every
 // export here runs identically in a browser and on the command line.
+//
+// Phase 0+: the engine dispatches between sequence / workflow / architecture
+// diagram types. The legacy sequence API (`parse`, `render`, `calculateLayout`)
+// is unchanged; new callers use `parseDiagram` / `renderDiagram`.
 
-export { parse } from './parser';
-export { render } from './svg';
-export { calculateLayout, defaultLayoutConfig } from './layout';
-export type { Layout } from './layout';
+// ——— existing, unchanged behavior (sequence) ———
+export { parse } from './sequence/parser';
+export { render } from './svg-compat';
+export { calculateLayout, defaultLayoutConfig } from './sequence/layout';
+export type { Layout } from './sequence/layout';
 export { themes, getTheme } from './themes';
 export * from './types';
+
+// ——— new: multi-type dispatch ———
+export { detectDiagramType, parseDiagram, renderDiagram } from './dispatch';
+export { diag, suggestKeyword, editDistance, ErrorCodes } from './core/diagnostics';

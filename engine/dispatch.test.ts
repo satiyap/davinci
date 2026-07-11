@@ -1,0 +1,95 @@
+import { test, expect, describe } from 'bun:test';
+import {
+  parseDiagram,
+  renderDiagram,
+  detectDiagramType,
+  render,
+  parse,
+} from './index.ts';
+
+describe('detectDiagramType', () => {
+  test('absent header ⇒ sequence', () => {
+    expect(detectDiagramType('participant Alice\nA -> B: x').type).toBe('sequence');
+  });
+  test('diagram sequence ⇒ sequence', () => {
+    expect(detectDiagramType('diagram sequence\nA -> B: x').type).toBe('sequence');
+  });
+  test('diagram workflow ⇒ workflow', () => {
+    expect(detectDiagramType('diagram workflow\nstart Begin').type).toBe('workflow');
+  });
+  test('diagram architecture ⇒ architecture', () => {
+    expect(detectDiagramType('diagram architecture\nservice "Api"').type).toBe('architecture');
+  });
+  test('unknown diagram word ⇒ sequence + DV0002', () => {
+    const d = detectDiagramType('diagram flowchart');
+    expect(d.type).toBe('sequence');
+    expect(d.diagnostic?.code).toBe('DV0002');
+  });
+  test('header may be preceded by comments/blanks', () => {
+    expect(detectDiagramType('# a comment\n\ndiagram workflow').type).toBe('workflow');
+  });
+});
+
+describe('parseDiagram — sequence', () => {
+  test('renders via renderDiagram identically to legacy render', () => {
+    const dsl = 'participant Alice\nparticipant Bob\nAlice -> Bob: hi';
+    const model = parseDiagram(dsl);
+    expect(model.kind).toBe('sequence');
+    expect(model.sequence).toBeDefined();
+    expect(model.diagnostics).toHaveLength(0);
+    expect(renderDiagram(model)).toBe(render(parse(dsl)));
+  });
+
+  test('diagram sequence header is accepted and stripped', () => {
+    const dsl = 'diagram sequence\ntitle: T\nA -> B: x';
+    const model = parseDiagram(dsl);
+    expect(model.kind).toBe('sequence');
+    expect(model.sequence?.title).toBe('T');
+    expect(model.diagnostics).toHaveLength(0);
+  });
+
+  test('typo yields DV0001 with a "did you mean" hint', () => {
+    const model = parseDiagram('partcipant Alice');
+    const d = model.diagnostics.find((x) => x.code === 'DV0001');
+    expect(d).toBeDefined();
+    expect(d!.hint).toBe('did you mean "participant"?');
+  });
+
+  test('legacy errors array is preserved for back-compat', () => {
+    const pr = parse('$$$ not valid $$$');
+    expect(pr.errors.length).toBeGreaterThan(0);
+    expect(pr.diagnostics?.[0]?.code).toBe('DV0001');
+  });
+});
+
+describe('parseDiagram — workflow / architecture stubs', () => {
+  test('workflow returns a not-implemented error', () => {
+    const model = parseDiagram('diagram workflow\nstart Begin');
+    expect(model.kind).toBe('workflow');
+    const err = model.diagnostics.find((d) => d.severity === 'error');
+    expect(err).toBeDefined();
+    expect(err!.message).toContain('not implemented');
+  });
+  test('architecture returns a not-implemented error', () => {
+    const model = parseDiagram('diagram architecture\nservice "Api"');
+    expect(model.kind).toBe('architecture');
+    expect(model.diagnostics.find((d) => d.severity === 'error')).toBeDefined();
+  });
+  test('renderDiagram on a stub model produces a valid error SVG', () => {
+    const svg = renderDiagram(parseDiagram('diagram workflow'));
+    expect(svg.startsWith('<svg')).toBe(true);
+    expect(svg).toContain('data-davinci-type="workflow"');
+    expect(svg).toContain('</svg>');
+  });
+});
+
+describe('render — back-compatible dispatch', () => {
+  test('render accepts a DiagramModel (has kind) and delegates', () => {
+    const model = parseDiagram('A -> B: x');
+    expect(render(model)).toBe(renderDiagram(model));
+  });
+  test('render accepts a legacy ParseResult unchanged', () => {
+    const pr = parse('A -> B: x');
+    expect(render(pr).startsWith('<svg')).toBe(true);
+  });
+});

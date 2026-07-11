@@ -11,8 +11,6 @@ import type {
   FragmentEnd,
   Title,
   ParticipantDeclaration,
-  ArrowType,
-  ArrowHead,
   ParticipantType,
   BoxStart,
   BoxEnd,
@@ -29,8 +27,16 @@ import type {
   FrameStart,
   FrameEnd,
   BottomParticipants,
-  ElementStyle,
-} from './types';
+} from '../types';
+import {
+  nl,
+  cleanName,
+  resolveColor,
+  parseStyleTokens,
+  parseArrow,
+  parseElementStyle,
+} from '../core/lexer';
+import { diag, ErrorCodes, suggestKeyword } from '../core/diagnostics';
 
 // Regex patterns for parsing
 const PATTERNS = {
@@ -51,7 +57,7 @@ const PATTERNS = {
   noteMultilineOver: /^\s*(note|box|abox|rbox)\s+over\s+(.+?)\s*$/i,
   noteMultilineAcross: /^\s*note\s+across\s*$/i,
   endNote: /^\s*end\s*note\s*$/i,
-  fragmentStart: /^\s*(alt|opt|loop|par|break|critical|ref|seq|strict|neg|ignore|consider|assert|region|group|expandable[+-]?)\s*(.*)$/i,
+  fragmentStart: /^\s*(alt|opt|loop|par|break|critical|ref|seq|strict|neg|ignore|consider|assert|region|group|expandable[+-]?)(?:\s+(.*))?\s*$/i,
   fragmentElse: /^\s*(else|and)\s*(.*)$/i,
   fragmentEnd: /^\s*end\s*$/i,
   boxStart: /^\s*(?:box|rect)\s*(?:"([^"]*)")?\s*(#[a-fA-F0-9]{3,8})?\s*$/i,
@@ -80,94 +86,36 @@ const PATTERNS = {
   participantSpacing: /^\s*participantspacing\s+(.+?)\s*$/i,
 };
 
-function parseArrow(arrow: string): { arrowType: ArrowType; arrowHead: ArrowHead; bidirectional: boolean; startMarker?: 'circle' | 'cross' } {
-  const bidirectional = arrow.startsWith('<') && arrow.endsWith('>');
-  const isDashed = arrow.includes('--');
-  const isOpen = arrow.includes('>>') || arrow.includes('<<');
-  const isCross = arrow.endsWith('x') || arrow.endsWith('X');
-  const isCircleEnd = arrow.endsWith('o') && !arrow.startsWith('o');
-  const isCircleStart = arrow.startsWith('o');
-  const isCrossStart = arrow.startsWith('x') || arrow.startsWith('X');
-
-  const hasHead = arrow.endsWith('>') || arrow.startsWith('<') || isCross || isCircleEnd;
-
-  let arrowHead: ArrowHead = 'filled';
-  if (isCross) arrowHead = 'cross';
-  else if (isCircleEnd) arrowHead = 'circle';
-  else if (isOpen) arrowHead = 'open';
-  else if (!hasHead) arrowHead = 'none';
-
-  let startMarker: 'circle' | 'cross' | undefined;
-  if (isCircleStart) startMarker = 'circle';
-  if (isCrossStart) startMarker = 'cross';
-
-  return {
-    arrowType: isDashed ? 'dashed' : 'solid',
-    arrowHead,
-    bidirectional,
-    startMarker,
-  };
-}
-
-// Parse #color, #line:color, #text:color suffixes from text
-function parseElementStyle(text: string): { cleanText: string; style?: ElementStyle } {
-  const styleMatch = text.match(/\s+(#(?:[a-fA-F0-9]{3,8}|[a-zA-Z]+))(?:\s|$)/);
-  if (!styleMatch) return { cleanText: text };
-  const colorStr = styleMatch[1]!;
-  const cleanText = text.replace(styleMatch[0], ' ').trim();
-  return { cleanText, style: { backgroundColor: colorStr } };
-}
-
-function cleanName(name: string): string {
-  return nl(name.replace(/^["']|["']$/g, '').trim());
-}
-
-/** Convert literal \n in DSL text to real newlines */
-function nl(text: string): string {
-  return text.replace(/\\n/g, '\n');
-}
-
-const CSS_COLORS = new Set(['black','silver','gray','white','maroon','red','purple','fuchsia','green','lime','olive','yellow','navy','blue','teal','aqua','orange','aliceblue','antiquewhite','aquamarine','azure','beige','bisque','blanchedalmond','blueviolet','brown','burlywood','cadetblue','chartreuse','chocolate','coral','cornflowerblue','cornsilk','crimson','cyan','darkblue','darkcyan','darkgoldenrod','darkgray','darkgreen','darkgrey','darkkhaki','darkmagenta','darkolivegreen','darkorange','darkorchid','darkred','darksalmon','darkseagreen','darkslateblue','darkslategray','darkslategrey','darkturquoise','darkviolet','deeppink','deepskyblue','dimgray','dimgrey','dodgerblue','firebrick','floralwhite','forestgreen','gainsboro','ghostwhite','gold','goldenrod','greenyellow','grey','honeydew','hotpink','indianred','indigo','ivory','khaki','lavender','lavenderblush','lawngreen','lemonchiffon','lightblue','lightcoral','lightcyan','lightgoldenrodyellow','lightgray','lightgreen','lightgrey','lightpink','lightsalmon','lightseagreen','lightskyblue','lightslategray','lightslategrey','lightsteelblue','lightyellow','limegreen','linen','magenta','mediumaquamarine','mediumblue','mediumorchid','mediumpurple','mediumseagreen','mediumslateblue','mediumspringgreen','mediumturquoise','mediumvioletred','midnightblue','mintcream','mistyrose','moccasin','navajowhite','oldlace','olivedrab','orangered','orchid','palegoldenrod','palegreen','paleturquoise','palevioletred','papayawhip','peachpuff','peru','pink','plum','powderblue','rosybrown','royalblue','saddlebrown','salmon','sandybrown','seagreen','seashell','sienna','skyblue','slateblue','slategray','slategrey','snow','springgreen','steelblue','tan','thistle','tomato','turquoise','violet','wheat','whitesmoke','yellowgreen']);
-
-/** Resolve #color syntax: #name for named colors, #hex for hex codes. Returns undefined if invalid. */
-function resolveColor(raw: string): string | undefined {
-  if (!raw.startsWith('#')) return CSS_COLORS.has(raw.toLowerCase()) ? raw : undefined;
-  if (raw.toLowerCase() === '#nofill') return 'none';
-  // Valid hex: #rgb, #rrggbb, #rrggbbaa
-  if (/^#[0-9a-fA-F]{3,8}$/.test(raw)) return raw;
-  // #namedcolor
-  const name = raw.slice(1).toLowerCase();
-  return CSS_COLORS.has(name) ? name : undefined;
-}
-
-/** Parse semicolon-separated style tokens: #color;width;solid|dashed|dotted (any order) */
-function parseStyleTokens(raw: string): { color?: string; width?: number; dash?: string } {
-  const result: { color?: string; width?: number; dash?: string } = {};
-  for (const tok of raw.split(';').map(s => s.trim()).filter(Boolean)) {
-    if (/^(solid|dashed|dotted)$/i.test(tok)) result.dash = tok.toLowerCase();
-    else if (/^\d+$/.test(tok)) result.width = parseInt(tok);
-    else { const c = resolveColor(tok); if (c) result.color = c; }
-  }
-  return result;
-}
+/** First-token keywords known to the sequence parser — used for "did you mean" hints. */
+const SEQUENCE_KEYWORDS = [
+  'participant','actor','boundary','control','entity','database','collections','queue','rparticipant',
+  'note','box','abox','rbox','rect','over','left','right','across',
+  'alt','opt','loop','par','break','critical','ref','seq','strict','neg','ignore','consider','assert','region','group','expandable',
+  'else','and','end','activate','deactivate','create','destroy',
+  'divider','space','delay','autonumber','autoactivate',
+  'participantgroup','frame','bottomparticipants','participantspacing',
+  'lifelinestyle','activecolor','participantstyle','messagestyle',
+  'layer','layerstyle','theme','title','diagram',
+];
 
 export function parse(input: string): ParseResult {
   const lines = input.split('\n');
   const participants: Map<string, Participant> = new Map();
   const elements: DiagramElement[] = [];
   const errors: ParseError[] = [];
+  const diagnostics: import('../types').Diagnostic[] = [];
   let title: string | undefined;
   const participantOrder: string[] = [];
   let hasBottomParticipants = false;
-  let participantSpacing: import('./types').ParseResult['participantSpacing'];
-  let lifelineStyle: import('./types').LifelineStyle | undefined;
-  const lifelineStyles = new Map<string, import('./types').LifelineStyle>();
-  let activeStyle: import('./types').ActiveStyle | undefined;
-  const activeStyles = new Map<string, import('./types').ActiveStyle>();
+  let participantSpacing: import('../types').ParseResult['participantSpacing'];
+  let lifelineStyle: import('../types').LifelineStyle | undefined;
+  const lifelineStyles = new Map<string, import('../types').LifelineStyle>();
+  let activeStyle: import('../types').ActiveStyle | undefined;
+  const activeStyles = new Map<string, import('../types').ActiveStyle>();
   let participantLayers: Map<string, string> | undefined;
-  let layerStyles: Record<string, import('./types').LayerStyle> | undefined;
-  let participantStyle: import('./types').ParseResult['participantStyle'];
-  let messageStyle: import('./types').ParseResult['messageStyle'];
+  let layerStyles: Record<string, import('../types').LayerStyle> | undefined;
+  let participantStyle: import('../types').ParseResult['participantStyle'];
+  let messageStyle: import('../types').ParseResult['messageStyle'];
   let themeName: string | undefined;
 
   // Multiline note tracking
@@ -275,7 +223,7 @@ export function parse(input: string): ParseResult {
     match = line.match(/^\s*activecolor\s+(?:([A-Za-z_]\w*)\s+)?(.*?)\s*$/i);
     if (match) {
       const parts = (match[2] ?? '').split(/\s+/);
-      const style: import('./types').ActiveStyle = {};
+      const style: import('../types').ActiveStyle = {};
       if (parts[0]) { const c = resolveColor(parts[0]); if (c) style.fill = c; }
       if (parts[1]) style.border = parseStyleTokens(parts[1]);
       if (match[1]) {
@@ -442,7 +390,7 @@ export function parse(input: string): ParseResult {
       // Tokens: [#fill] [#borderColor;width;dash] [Name...]
       const tokens = raw.split(/\s+/);
       let fill: string | undefined;
-      let border: import('./types').LifelineStyle | undefined;
+      let border: import('../types').LifelineStyle | undefined;
       const labelParts: string[] = [];
       for (const tok of tokens) {
         if (tok.startsWith('#') || tok.startsWith(';')) {
@@ -699,8 +647,12 @@ export function parse(input: string): ParseResult {
       continue;
     }
 
-    // Unknown line
-    errors.push({ line: lineNumber, message: `Unknown syntax: "${line.trim()}"` });
+    // Unknown line — emit a structured diagnostic with a "did you mean" hint.
+    const firstToken = (line.trim().split(/\s+/)[0] || '').replace(/[^A-Za-z_]/g, '');
+    const hint = firstToken ? suggestKeyword(firstToken, SEQUENCE_KEYWORDS) : undefined;
+    const message = `Unknown syntax: "${line.trim()}"`;
+    errors.push({ line: lineNumber, message });
+    diagnostics.push(diag(lineNumber, ErrorCodes.DV0001, 'error', message, hint ? `did you mean "${hint}"?` : undefined));
   }
 
   const orderedParticipants = participantOrder
@@ -712,6 +664,7 @@ export function parse(input: string): ParseResult {
     participants: orderedParticipants,
     elements,
     errors,
+    diagnostics: diagnostics.length > 0 ? diagnostics : undefined,
     bottomParticipants: hasBottomParticipants || undefined,
     participantSpacing,
     lifelineStyle,
