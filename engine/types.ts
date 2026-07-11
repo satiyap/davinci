@@ -265,14 +265,76 @@ export interface ParseResult {
 
 // ——— Dispatch: the multi-diagram-type model (Phase 0+) ———
 
+export type WfNodeKind =
+  | 'start'
+  | 'stop'
+  | 'task'
+  | 'decision'
+  | 'subprocess'
+  | 'input'
+  | 'output'
+  | 'wait'
+  | 'fork'
+  | 'join';
+
+export interface WfNode {
+  id: string;
+  name: string;
+  kind: WfNodeKind;
+  fill?: string;
+  border?: { color?: string; width?: number; dash?: string };
+  laneId?: string;
+  lineNumber: number;
+}
+
+export interface WfEdge {
+  from: string;
+  to: string;
+  label?: string;
+  arrowType: 'solid' | 'dashed';
+  arrowHead: 'filled' | 'cross';
+  style?: ElementStyle;
+  lineNumber: number;
+  isBack?: boolean; // set by layout, not parser
+}
+
+export interface WfLane {
+  id: string;
+  label: string;
+  fill?: string;
+  order: number;
+}
+
+export interface WfNote {
+  nodeId: string;
+  position: 'left' | 'right';
+  text: string;
+  lineNumber: number;
+}
+
+/** Arrange hints parsed from `arrange` lines (see implementation-plan §3.1). */
+export interface WfArrangeHints {
+  sameRank: string[][];       // arrange rank same A, B
+  before: [string, string][]; // arrange A before B → rank(A) < rank(B)
+  order: string[][];          // arrange order A, B, C → fixed relative order within a rank
+  align: string[][];          // arrange align A, B → same column (TB) / row (LR)
+  rankGap?: number;           // arrange spacing <rankGap> [nodeGap]
+  nodeGap?: number;
+  quality?: 'fast' | 'tidy';
+}
+
 /**
- * Workflow model — populated when `kind === 'workflow'`. Fleshed out in Phase 1.
- * Kept as a forward stub so the dispatch model is stable across phases.
+ * Workflow model — populated when `kind === 'workflow'`. Phase 1.
  */
 export interface WorkflowModel {
   title?: string;
   direction: 'TB' | 'LR';
   themeName?: string;
+  nodes: WfNode[];
+  edges: WfEdge[];
+  lanes: WfLane[];
+  notes: WfNote[];
+  hints: WfArrangeHints;
   diagnostics: Diagnostic[];
 }
 
@@ -380,6 +442,25 @@ export interface Theme {
   fragmentText: string;
   titleText: string;
   layers?: Record<string, LayerStyle>;
+  // ——— Workflow theme slots (Phase 1; all optional, with built-in defaults) ———
+  wfStartFill?: string;
+  wfStartStroke?: string;
+  wfTaskFill?: string;
+  wfTaskStroke?: string;
+  wfDecisionFill?: string;
+  wfDecisionStroke?: string;
+  wfIoFill?: string;
+  wfIoStroke?: string;
+  wfSubprocessFill?: string;
+  wfSubprocessStroke?: string;
+  wfWaitFill?: string;
+  wfWaitStroke?: string;
+  laneFill?: string;
+  laneLabel?: string;
+  wfEdge?: string;
+  wfEdgeLabel?: string;
+  wfNoteFill?: string;
+  wfNoteStroke?: string;
 }
 
 export interface Position {

@@ -174,6 +174,52 @@ note over Alice, Charlie: Message delivered to all parties
 
 Charlie --> Alice: Acknowledgment`,
   },
+  {
+    name: 'Workflow — Order Fulfillment',
+    description: 'Flowchart with a loop and branch labels',
+    code: `diagram workflow
+title: Order Fulfillment
+direction TB
+
+start Begin
+task "Validate order" as Validate
+input "Payment details" as Pay
+decision "In stock?" as Stock
+task "Ship items" as Ship
+subprocess "Backorder flow" as Backorder
+wait "Await restock" as Wait
+stop Done
+
+Begin -> Validate
+Validate -> Pay
+Pay -> Stock
+Stock -> Ship: yes
+Stock -> Backorder: no
+Backorder -> Wait
+Wait -> Stock: restocked
+Ship -> Done`,
+  },
+  {
+    name: 'Workflow — Review Loop (LR)',
+    description: 'Left-to-right flow with a revise loop',
+    code: `diagram workflow
+title: Review Loop
+direction LR
+
+start Start
+task "Draft" as Draft
+decision "Approved?" as Approved
+task "Publish" as Publish
+task "Revise" as Revise
+stop Done
+
+Start -> Draft
+Draft -> Approved
+Approved -> Publish: yes
+Approved -> Revise: no
+Revise -> Draft
+Publish -> Done`,
+  },
 ];
 
 export function getExampleByName(name: string): Example | undefined {

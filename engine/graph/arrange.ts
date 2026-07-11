@@ -1,0 +1,428 @@
+/**
+ * Auto-arrange pipeline (interface frozen in Phase 1, §1.4 of the plan).
+ *
+ * The FAST tier (Phase 1/2): longest-path ranks, two barycenter sweeps, greedy
+ * coordinate assignment with a parent-centering pass. The TIDY tier (Phase 5)
+ * upgrades the internals behind this same interface.
+ *
+ * Deterministic: every tie-break resolves by declaration order, so a one-line
+ * DSL edit produces a *local* layout change, not a global reshuffle.
+ *
+ * Pure computation — no DOM, no I/O, no randomness. Same input ⇒ identical output.
+ */
+
+export interface ArrangeItem {
+  id: string;
+  w: number;
+  h: number;
+}
+export interface ArrangeEdge {
+  from: string;
+  to: string;
+  weight?: number;
+}
+export interface ArrangeConstraints {
+  sameRank: string[][];
+  before: [string, string][];
+  order: string[][];
+  align: string[][];
+}
+export interface ArrangeOptions {
+  direction: 'TB' | 'LR';
+  quality: 'fast' | 'tidy';
+  rankGap: number;
+  nodeGap: number;
+}
+export interface ArrangeResult {
+  pos: Map<string, { x: number; y: number; rank: number }>;
+  backEdges: Set<ArrangeEdge>;
+  waypoints: Map<ArrangeEdge, { x: number; y: number }[]>;
+  metrics: { crossings: number; edgeLength: number; bends: number; area: [number, number] };
+}
+
+import { detectBackEdges, longestPathRanks, sameRankGroups } from './dag';
+
+const DEFAULT_OPTS: ArrangeOptions = {
+  direction: 'TB',
+  quality: 'fast',
+  rankGap: 44,
+  nodeGap: 36,
+};
+
+/** Mean of a rank's order indices for the nodes in `ids` (for barycenter). */
+function baryOf(ids: string[], positions: Map<string, number>): number {
+  if (ids.length === 0) return 0;
+  let sum = 0;
+  for (const id of ids) sum += positions.get(id) ?? 0;
+  return sum / ids.length;
+}
+
+/** Enforce `order` constraints within a rank: keep each group consecutive and
+ *  in declared relative order, by stable re-insertion at the group's mean. */
+function enforceOrder(
+  rankIds: string[],
+  orderGroups: string[][],
+): string[] {
+  if (orderGroups.length === 0) return rankIds;
+  const present = new Set(rankIds);
+  // Members that are locked relative to each other (by group).
+  const locked = new Set<string>();
+  for (const g of orderGroups) for (const id of g) if (present.has(id)) locked.add(id);
+
+  // Build "free" nodes and "blocks" (each order group becomes a block).
+  const blocks: { ids: string[]; bary: number }[] = [];
+  const free: string[] = [];
+  const used = new Set<string>();
+  // Preserve declaration order of rank for stable block extraction.
+  for (const id of rankIds) {
+    if (used.has(id)) continue;
+    const group = orderGroups.find((g) => g.includes(id));
+    if (group) {
+      const ids = group.filter((x) => present.has(x));
+      if (ids.length > 0) {
+        blocks.push({ ids, bary: rankIds.indexOf(ids[0]!) });
+        for (const x of ids) used.add(x);
+      }
+    } else {
+      free.push(id);
+    }
+  }
+  // Merge free + blocks, sorted by their original rank position (stable).
+  type Unit = { ids: string[]; pos: number };
+  const units: Unit[] = [];
+  for (const id of free) units.push({ ids: [id], pos: rankIds.indexOf(id) });
+  for (const b of blocks) units.push({ ids: b.ids, pos: b.bary });
+  units.sort((a, b) => a.pos - b.pos);
+  const result: string[] = [];
+  for (const u of units) for (const id of u.ids) if (present.has(id) && !result.includes(id)) result.push(id);
+  // Append any leftover (e.g. ids not covered) in original order.
+  for (const id of rankIds) if (!result.includes(id)) result.push(id);
+  return result;
+}
+
+/** Stable sort of a rank by barycenter, preserving existing order for ties. */
+function sortByBary(
+  rankIds: string[],
+  bary: Map<string, number>,
+): string[] {
+  return [...rankIds].sort((a, b) => {
+    const ba = bary.get(a) ?? 0;
+    const bb = bary.get(b) ?? 0;
+    if (ba !== bb) return ba - bb;
+    return 0; // stable: keep prior order (Array.sort is stable in modern engines)
+  });
+}
+
+export function arrange(
+  items: ArrangeItem[],
+  edges: ArrangeEdge[],
+  constraints: ArrangeConstraints,
+  optsIn: Partial<ArrangeOptions> = {},
+): ArrangeResult {
+  const opts: ArrangeOptions = { ...DEFAULT_OPTS, ...optsIn };
+  const itemMap = new Map(items.map((it) => [it.id, it]));
+  const idList = items.map((it) => it.id);
+
+  // 1. Back-edge detection.
+  const { back, forward } = detectBackEdges(items, edges);
+  const backEdgeSet = new Set<ArrangeEdge>();
+  for (const e of edges) if (back.has(`${e.from}->${e.to}`)) backEdgeSet.add(e);
+
+  // 2. Ranking (longest path), with sameRank union-find + before pseudo-edges.
+  const groups = sameRankGroups(items, constraints.sameRank);
+  // Determine representative per group and a rank for the group (max of members).
+  const repToMembers = groups;
+  const memberToRep = new Map<string, string>();
+  for (const [rep, members] of repToMembers) for (const m of members) memberToRep.set(m, rep);
+
+  // Build pseudo-edges from `before`, mapping ids to their group representatives.
+  const pseudo: [string, string][] = [];
+  for (const [a, b] of constraints.before) {
+    const ra = memberToRep.get(a) ?? a;
+    const rb = memberToRep.get(b) ?? b;
+    if (itemMap.has(ra) && itemMap.has(rb)) pseudo.push([ra, rb]);
+  }
+  // Map forward edges to representatives.
+  const repForward: ArrangeEdge[] = forward.map((e) => ({
+    from: memberToRep.get(e.from) ?? e.from,
+    to: memberToRep.get(e.to) ?? e.to,
+    weight: e.weight,
+  }));
+
+  const repItems: ArrangeItem[] = [];
+  const seenRep = new Set<string>();
+  for (const it of items) {
+    const rep = memberToRep.get(it.id) ?? it.id;
+    if (seenRep.has(rep)) continue;
+    seenRep.add(rep);
+    const members = repToMembers.get(rep) ?? [it.id];
+    // Representative item: width = max member width, height = max member height
+    // (members of a same-rank group occupy one slot side by side actually —
+    // but for ranking we treat the group as one rank; coordinate assignment
+    // lays members out individually within the rank). Use the first member's
+    // size as a placeholder; real sizes are applied per-id below.
+    let maxW = 0, maxH = 0;
+    for (const m of members) {
+      const mi = itemMap.get(m);
+      if (mi) { maxW = Math.max(maxW, mi.w); maxH = Math.max(maxH, mi.h); }
+    }
+    repItems.push({ id: rep, w: maxW, h: maxH });
+  }
+
+  const repRank = longestPathRanks(repItems, repForward, pseudo);
+
+  // Assign each member the group's (representative's) rank.
+  const rank = new Map<string, number>();
+  for (const it of items) {
+    const rep = memberToRep.get(it.id) ?? it.id;
+    rank.set(it.id, repRank.get(rep) ?? 0);
+  }
+
+  // Build ranks → ordered id lists (declaration order initially).
+  const maxRank = Math.max(0, ...Array.from(rank.values()));
+  const ranks: string[][] = Array.from({ length: maxRank + 1 }, () => []);
+  for (const id of idList) ranks[rank.get(id) ?? 0]!.push(id);
+
+  // Predecessor/successor adjacency (by original forward edges, on real ids).
+  const preds = new Map<string, string[]>();
+  const succs = new Map<string, string[]>();
+  for (const it of items) {
+    preds.set(it.id, []);
+    succs.set(it.id, []);
+  }
+  for (const e of forward) {
+    if (itemMap.has(e.from) && itemMap.has(e.to)) {
+      succs.get(e.from)!.push(e.to);
+      preds.get(e.to)!.push(e.from);
+    }
+  }
+
+  // 3. Within-rank ordering: two barycenter sweeps (down then up).
+  const posInRank = (r: number, id: string) => ranks[r]!.indexOf(id);
+  const setRank = (r: number, ids: string[]) => { ranks[r] = enforceOrder(ids, constraints.order); };
+
+  // Down sweep: order by mean predecessor position.
+  for (let r = 1; r <= maxRank; r++) {
+    const cur = ranks[r]!;
+    const positions = new Map<string, number>();
+    for (const id of cur) {
+      const p = preds.get(id) ?? [];
+      positions.set(id, baryOf(p, new Map(p.map((x) => [x, posInRank(r - 1, x)]))));
+    }
+    setRank(r, sortByBary(cur, positions));
+  }
+  // Up sweep: order by mean successor position.
+  for (let r = maxRank - 1; r >= 0; r--) {
+    const cur = ranks[r]!;
+    const positions = new Map<string, number>();
+    for (const id of cur) {
+      const s = succs.get(id) ?? [];
+      positions.set(id, baryOf(s, new Map(s.map((x) => [x, posInRank(r + 1, x)]))));
+    }
+    setRank(r, sortByBary(cur, positions));
+  }
+
+  // 4. Coordinates (TB): rank y + per-rank greedy x, then parent-centering.
+  const rankHeight = (r: number) => {
+    let h = 0;
+    for (const id of ranks[r] ?? []) h = Math.max(h, itemMap.get(id)?.h ?? 0);
+    return h;
+  };
+
+  const marginTop = 0;
+  const rankY: number[] = [];
+  {
+    let y = marginTop;
+    for (let r = 0; r <= maxRank; r++) {
+      rankY.push(y);
+      y += rankHeight(r) + opts.rankGap;
+    }
+  }
+
+  // Per-rank x assignment: greedy left-to-right.
+  const pos = new Map<string, { x: number; y: number; rank: number }>();
+  const rankWidths: number[] = [];
+  for (let r = 0; r <= maxRank; r++) {
+    const ids = ranks[r] ?? [];
+    let x = 0;
+    for (const id of ids) {
+      const it = itemMap.get(id)!;
+      pos.set(id, { x, y: rankY[r]!, rank: r });
+      x += it.w + opts.nodeGap;
+    }
+    rankWidths.push(ids.length > 0 ? x - opts.nodeGap : 0);
+  }
+
+  // Parent-centering pass: nudge a node toward the mean x of its successors
+  // when they all share one rank and the slot is free.
+  for (let r = 0; r < maxRank; r++) {
+    const ids = ranks[r] ?? [];
+    for (const id of ids) {
+      const s = succs.get(id) ?? [];
+      if (s.length === 0) continue;
+      const succRanks = new Set(s.map((x) => rank.get(x) ?? 0));
+      if (succRanks.size !== 1) continue;
+      const sr = s[0]! && (rank.get(s[0]!) ?? 0);
+      const meanX = s.reduce((acc, x) => acc + (pos.get(x)?.x ?? 0), 0) / s.length;
+      const me = pos.get(id)!;
+      const it = itemMap.get(id)!;
+      const desiredCenter = meanX + (s.length > 0 ? ((itemMap.get(s[0]!)?.w ?? 0) - it.w) / 2 : 0);
+      if (Number.isFinite(desiredCenter)) {
+        // check no overlap with neighbors at desiredCenter
+        if (slotFree(ids, id, desiredCenter, it.w, pos, opts.nodeGap)) {
+          pos.set(id, { x: desiredCenter, y: me.y, rank: me.rank });
+        }
+      }
+      void sr;
+    }
+  }
+
+  // Re-run greedy x per rank after centering (resolve any collisions left).
+  for (let r = 0; r <= maxRank; r++) {
+    const ids = ranks[r] ?? [];
+    // sort by current x then declaration order
+    const sorted = [...ids].sort((a, b) => (pos.get(a)?.x ?? 0) - (pos.get(b)?.x ?? 0));
+    let x = 0;
+    for (const id of sorted) {
+      const it = itemMap.get(id)!;
+      const p = pos.get(id)!;
+      pos.set(id, { x: Math.max(x, p.x), y: p.y, rank: p.rank });
+      x = pos.get(id)!.x + it.w + opts.nodeGap;
+    }
+    rankWidths[r] = ids.length > 0 ? (x - opts.nodeGap) : 0;
+  }
+
+  // 5. `align` constraints: best-effort — set members to the mean x if no overlap.
+  // (Fast tier; tidy tier does this properly. We never error here; warnings are
+  // emitted by the caller if needed.)
+  for (const group of constraints.align) {
+    const xs = group.map((id) => pos.get(id)?.x).filter((v): v is number => v !== undefined);
+    if (xs.length < 2) continue;
+    const mean = xs.reduce((a, b) => a + b, 0) / xs.length;
+    for (const id of group) {
+      const p = pos.get(id);
+      if (!p) continue;
+      pos.set(id, { x: mean, y: p.y, rank: p.rank });
+    }
+    // re-resolve collisions within each affected rank
+    const affectedRanks = new Set(group.map((id) => pos.get(id)?.rank ?? 0));
+    for (const r of affectedRanks) {
+      const ids = ranks[r] ?? [];
+      const sorted = [...ids].sort((a, b) => (pos.get(a)?.x ?? 0) - (pos.get(b)?.x ?? 0));
+      let x = 0;
+      for (const id of sorted) {
+        const it = itemMap.get(id)!;
+        const p = pos.get(id)!;
+        pos.set(id, { x: Math.max(x, p.x), y: p.y, rank: p.rank });
+        x = pos.get(id)!.x + it.w + opts.nodeGap;
+      }
+    }
+  }
+
+  // 6. Normalize so the minimum x and y are 0 (top-left origin).
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const id of idList) {
+    const p = pos.get(id)!;
+    const it = itemMap.get(id)!;
+    minX = Math.min(minX, p.x);
+    minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x + it.w);
+    maxY = Math.max(maxY, p.y + it.h);
+  }
+  if (Number.isFinite(minX)) {
+    for (const id of idList) {
+      const p = pos.get(id)!;
+      pos.set(id, { x: p.x - minX, y: p.y - minY, rank: p.rank });
+    }
+    maxX -= minX;
+    maxY -= minY;
+  }
+
+  // 7. direction LR: transpose axes (swap x/y), widths/heights stay logical.
+  if (opts.direction === 'LR') {
+    for (const id of idList) {
+      const p = pos.get(id)!;
+      pos.set(id, { x: p.y, y: p.x, rank: p.rank });
+    }
+    [maxX, maxY] = [maxY, maxX];
+  }
+
+  // 8. Metrics.
+  const crossings = countCrossings(ranks, succs, rank);
+  let edgeLength = 0;
+  let bends = 0;
+  for (const e of forward) {
+    const a = pos.get(e.from), b = pos.get(e.to);
+    const ia = itemMap.get(e.from), ib = itemMap.get(e.to);
+    if (!a || !b || !ia || !ib) continue;
+    const ax = a.x + ia.w / 2, ay = a.y + ia.h / 2;
+    const bx = b.x + ib.w / 2, by = b.y + ib.h / 2;
+    edgeLength += Math.abs(bx - ax) + Math.abs(by - ay);
+    if (a.rank !== b.rank && (Math.abs(ax - bx) > 1 && Math.abs(ay - by) > 1)) bends++;
+  }
+
+  return {
+    pos,
+    backEdges: backEdgeSet,
+    waypoints: new Map(),
+    metrics: {
+      crossings,
+      edgeLength: Math.round(edgeLength),
+      bends,
+      area: [Math.max(0, maxX), Math.max(0, maxY)] as [number, number],
+    },
+  };
+}
+
+/** Count crossings per adjacent rank pair (O(k²), fine at diagram scale). */
+function countCrossings(
+  ranks: string[][],
+  succs: Map<string, string[]>,
+  rank: Map<string, number>,
+): number {
+  let total = 0;
+  for (let r = 0; r < ranks.length - 1; r++) {
+    const upper = ranks[r] ?? [];
+    const lower = ranks[r + 1] ?? [];
+    const lowerPos = new Map(lower.map((id, i) => [id, i]));
+    // edges from upper to lower
+    const edgesAB: [number, number][] = [];
+    for (let i = 0; i < upper.length; i++) {
+      for (const s of succs.get(upper[i]!) ?? []) {
+        if ((rank.get(s) ?? 0) === r + 1) {
+          const j = lowerPos.get(s);
+          if (j !== undefined) edgesAB.push([i, j]);
+        }
+      }
+    }
+    for (let a = 0; a < edgesAB.length; a++) {
+      for (let b = a + 1; b < edgesAB.length; b++) {
+        const [i1, j1] = edgesAB[a]!;
+        const [i2, j2] = edgesAB[b]!;
+        if ((i1 < i2 && j1 > j2) || (i1 > i2 && j1 < j2)) total++;
+      }
+    }
+  }
+  return total;
+}
+
+/** Whether placing `id` at `desiredX` (width w) avoids overlap with rank siblings. */
+function slotFree(
+  ids: string[],
+  id: string,
+  desiredX: number,
+  w: number,
+  pos: Map<string, { x: number; y: number; rank: number }>,
+  gap: number,
+): boolean {
+  for (const other of ids) {
+    if (other === id) continue;
+    const p = pos.get(other);
+    if (!p) continue;
+    if (Math.abs(p.x - desiredX) < w + gap) {
+      // crude overlap check using left edges; good enough for a best-effort nudge
+      if (!(desiredX + w + gap <= p.x || p.x + 9999 <= desiredX)) return false;
+    }
+  }
+  return true;
+}

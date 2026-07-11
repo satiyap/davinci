@@ -682,4 +682,49 @@ end
 deactivate Jenkins
 deactivate GitHub`,
   },
+  {
+    title: 'Workflow Diagrams',
+    code: `diagram workflow
+title: Workflow Diagrams
+direction TB
+
+# Node kinds
+start Start
+stop Finish
+task "A task" as T
+decision "Choose?" as D
+subprocess "Sub" as Sub
+input "Input" as In
+output "Output" as Out
+wait "Wait" as W
+fork Fork
+join Join
+
+# Edges (labels optional)
+Start -> T
+T -> D
+D -> Sub: yes
+D -> Out: no
+Sub -> Finish
+
+# Swimlanes
+lane Frontend
+  task "UI" as UI
+end lane
+lane Backend
+  task "API" as API
+end lane
+UI -> API
+
+# Arrange hints
+arrange rank same UI, API
+arrange T before D
+arrange order T, D, Sub
+arrange align T, Sub
+arrange spacing 60 40
+arrange quality fast
+
+# Notes (left/right only in workflow)
+note right of T: a note`,
+  },
 ];

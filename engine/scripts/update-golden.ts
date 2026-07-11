@@ -9,7 +9,7 @@
 import { readFileSync, readdirSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse, render } from '../index.ts';
+import { parseDiagram, renderDiagram } from '../index.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const examplesDir = join(here, '..', '..', 'examples');
@@ -24,7 +24,7 @@ const files = readdirSync(examplesDir).filter(
 let count = 0;
 for (const f of files) {
   const dsl = readFileSync(join(examplesDir, f), 'utf-8');
-  const svg = render(parse(dsl));
+  const svg = renderDiagram(parseDiagram(dsl));
   writeFileSync(join(goldenDir, f.replace(/\.dsl$/, '.svg')), svg);
   count++;
 }

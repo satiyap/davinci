@@ -16,8 +16,23 @@ const livBase = {
   titleText: '#374151',
 } as const;
 
+// Workflow palette shared by every theme (Phase 1). Mockup-aligned defaults;
+// each theme may override individual slots below if it wants a different feel.
+const wfPalette = {
+  wfStartFill: '#ECFDF5', wfStartStroke: '#10B981',
+  wfTaskFill: '#EFF6FF', wfTaskStroke: '#3B82F6',
+  wfDecisionFill: '#FEF3C7', wfDecisionStroke: '#F59E0B',
+  wfIoFill: '#FEF9C3', wfIoStroke: '#CA8A04',
+  wfSubprocessFill: '#F5F3FF', wfSubprocessStroke: '#8B5CF6',
+  wfWaitFill: '#F1F5F9', wfWaitStroke: '#64748B',
+  laneFill: '#F8FAFC', laneLabel: '#475569',
+  wfEdge: '#475569', wfEdgeLabel: '#334155',
+  wfNoteFill: '#FEF9C3', wfNoteStroke: '#CA8A04',
+} as const;
+
 export const themes: Record<string, Theme> = {
   default: {
+    ...wfPalette,
     name: 'Default',
     background: '#f8fafc',
     participantFill: '#ffffff',
@@ -38,6 +53,7 @@ export const themes: Record<string, Theme> = {
   },
   vivid: {
     ...livBase,
+    ...wfPalette,
     name: 'Vivid',
     noteFill: '#FFE4E6', noteStroke: '#BE123C', noteText: '#BE123C',
     layers: {
@@ -52,6 +68,7 @@ export const themes: Record<string, Theme> = {
   },
   corporate: {
     ...livBase,
+    ...wfPalette,
     name: 'Corporate',
     noteFill: '#FEF3C7', noteStroke: '#A16207', noteText: '#A16207',
     layers: {
@@ -66,6 +83,7 @@ export const themes: Record<string, Theme> = {
   },
   ocean: {
     ...livBase,
+    ...wfPalette,
     name: 'Ocean',
     noteFill: '#FEF9C3', noteStroke: '#A16207', noteText: '#A16207',
     layers: {
@@ -80,6 +98,7 @@ export const themes: Record<string, Theme> = {
   },
   earth: {
     ...livBase,
+    ...wfPalette,
     name: 'Earth',
     noteFill: '#F3E8FF', noteStroke: '#7E22CE', noteText: '#7E22CE',
     layers: {
@@ -94,6 +113,7 @@ export const themes: Record<string, Theme> = {
   },
   neon: {
     ...livBase,
+    ...wfPalette,
     name: 'Neon',
     noteFill: '#FEF2F2', noteStroke: '#EF4444', noteText: '#B91C1C',
     layers: {

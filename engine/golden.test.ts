@@ -2,7 +2,7 @@ import { test, expect, describe } from 'bun:test';
 import { readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { parse, render } from './index.ts';
+import { parseDiagram, renderDiagram } from './index.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const examplesDir = join(here, '..', 'examples');
@@ -23,7 +23,7 @@ describe('golden — sequence examples render byte-identically', () => {
   for (const f of files) {
     test(`golden: ${f}`, () => {
       const dsl = readFileSync(join(examplesDir, f), 'utf-8');
-      const svg = render(parse(dsl));
+      const svg = renderDiagram(parseDiagram(dsl));
       const goldenPath = join(goldenDir, f.replace(/\.dsl$/, '.svg'));
 
       if (UPDATE) {

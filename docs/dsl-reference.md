@@ -1,12 +1,14 @@
 # Davinci DSL Reference
 
-Complete reference for the Davinci sequence diagram DSL syntax. This document reflects the current implementation.
+Complete reference for the Davinci DSL. Davinci supports three diagram types — **sequence** (the default), **workflow** (flowcharts), and **architecture** (static structure). Declare the type with a `diagram <type>` first line; when omitted, the diagram is treated as a sequence diagram. This document reflects the current implementation.
 
 ---
 
 ## Table of Contents
 
-1. [Comments](#comments)
+1. [Diagram Types](#diagram-types)
+2. [Workflow Diagrams](#workflow-diagrams)
+3. [Comments](#comments)
 2. [Title](#title)
 3. [Themes](#themes)
 4. [Participants](#participants)
@@ -32,6 +34,157 @@ Complete reference for the Davinci sequence diagram DSL syntax. This document re
 24. [Colors](#colors)
 25. [Participant Spacing](#participant-spacing)
 26. [Full Example](#full-example)
+
+---
+
+## Diagram Types
+
+The first meaningful line (ignoring blank lines and `#` comments) may declare the
+diagram type:
+
+```
+diagram sequence       # explicit (the default)
+diagram workflow       # a flowchart
+diagram architecture   # static structure (zones + nodes)
+```
+
+When the `diagram` line is absent, the diagram is a **sequence** diagram. An
+unknown word after `diagram` produces a `DV0002` error (with a "did you mean"
+hint when the typo is close to a known type) and falls back to sequence.
+
+All three types share the lexical family: `title:`, `theme`, `#` comments,
+`kind "Name" as Alias`, the arrow grammar (`->`, `-->`, `<->`, `#color`, labels
+after `:`), and `block … end` grouping. They do **not** share layout.
+
+---
+
+## Workflow Diagrams
+
+A workflow (flowchart) diagram is declared with `diagram workflow`. Layout is
+**edge-driven**: nodes are arranged by their edges, not by statement order.
+
+### Directives
+
+| Line | Meaning |
+|---|---|
+| `title: <text>` | Diagram title (top-center) |
+| `direction TB` / `direction LR` | Rank axis. Default `TB`. `LR` transposes with horizontal text |
+| `theme <name>` | Theme selection |
+| `arrange <hint>` | Auto-arrange constraint (see **Arrange hints** below) |
+
+### Node declarations
+
+```
+<kind> "Display Name" as Alias [#fill] [#border;width;dash]
+```
+
+`kind` is one of:
+
+| Kind | Shape |
+|---|---|
+| `start` | pill (green tint) |
+| `stop` | pill, 3px border |
+| `task` | rounded rect (the default for implicitly-created nodes) |
+| `decision` | diamond — branch labels come from edge labels |
+| `subprocess` | rect with double side borders |
+| `input` / `output` | parallelogram (input leans right, output leans left) |
+| `wait` | fully rounded rect + `WAIT` tag |
+| `fork` / `join` | thick bar (parallel split/merge) |
+
+The node id is the alias when present, otherwise the cleaned name. Redeclaring
+an id replaces the earlier declaration.
+
+### Edges
+
+```
+A -> B            # solid arrow, no label
+A -> B: label     # solid arrow with a label
+A --> B: failed   # dashed arrow (convention: failure/compensation)
+A -x B: abort     # cross-head (abort)
+A <-> B           # warning: meaningless in a flowchart; rendered as ->
+```
+
+Edge labels are **optional**. A `#color` token in the label styles the edge.
+Unknown endpoint ids create an implicit `task` node and a `DV1001` warning.
+
+### Swimlanes
+
+```
+lane <Label> [#fill]
+  ...node declarations...
+end lane
+```
+
+Nodes declared inside the block belong to the lane. Lanes must not nest
+(error). Edge lines are allowed inside lane blocks, but lane membership only
+applies to node declarations.
+
+### Notes
+
+Reuses the sequence syntax against node ids, but only `left`/`right` are
+rendered in v1 (`over`/`across` produce a warning and degrade to `right`):
+
+```
+note right of Stock: available soon
+note left of Ship
+  multiline
+  note
+end note
+```
+
+### Arrange hints
+
+Optional constraints fed to the auto-arrange pipeline. Valid anywhere in the
+file, applying diagram-wide. Hints never error — a diagram with bad hints
+always still renders.
+
+| Line | Meaning |
+|---|---|
+| `arrange rank same A, B, C` | force the listed ids onto one rank |
+| `arrange A before B` | `rank(A) < rank(B)` |
+| `arrange order A, B, C` | fixed relative left→right (TB) order within a rank |
+| `arrange align A, B` | same column (TB) / row (LR) |
+| `arrange spacing 60 40` | `rankGap` `[nodeGap]` pixels (defaults 44 / 36) |
+| `arrange quality fast` / `tidy` | arrange-tier override |
+
+Unknown ids drop the constraint with a `DV4002` warning. Contradictory
+constraints (cyclic `before`, conflicting `order`) emit `DV4001` and the
+**later** line loses.
+
+### Validation warnings
+
+| Code | Meaning |
+|---|---|
+| `DV1001` | edge references an undeclared node (auto-created as `task`) |
+| `DV1002` | a `decision` has more than one unlabeled outgoing edge |
+| `DV1003` | a node is unreachable from any `start` |
+| `DV1004` | a `start` has an inbound edge / a `stop` has an outbound edge |
+
+### Example
+
+```
+diagram workflow
+title: Order Fulfillment
+direction TB
+
+start Begin
+task "Validate order" as Validate
+input "Payment details" as Pay
+decision "In stock?" as Stock
+task "Ship items" as Ship
+subprocess "Backorder flow" as Backorder
+wait "Await restock" as Wait
+stop Done
+
+Begin -> Validate
+Validate -> Pay
+Pay -> Stock
+Stock -> Ship: yes
+Stock -> Backorder: no
+Backorder -> Wait
+Wait -> Stock: restocked
+Ship -> Done
+```
 
 ---
 

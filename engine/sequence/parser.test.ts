@@ -2,7 +2,7 @@ import { test, expect, describe } from 'bun:test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { parse, render, themes, getTheme } from '../index.ts';
+import { parse, parseDiagram, renderDiagram, themes, getTheme } from '../index.ts';
 import type { Message } from '../index.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -91,7 +91,7 @@ describe('render — smoke over every example', () => {
   for (const f of files) {
     test(`renders ${f} to valid SVG`, () => {
       const dsl = readFileSync(join(examplesDir, f), 'utf-8');
-      const svg = render(parse(dsl));
+      const svg = renderDiagram(parseDiagram(dsl));
       expect(svg.startsWith('<svg')).toBe(true);
       expect(svg).toContain('</svg>');
       expect(svg.length).toBeGreaterThan(100);

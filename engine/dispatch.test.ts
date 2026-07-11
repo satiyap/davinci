@@ -62,24 +62,28 @@ describe('parseDiagram — sequence', () => {
   });
 });
 
-describe('parseDiagram — workflow / architecture stubs', () => {
-  test('workflow returns a not-implemented error', () => {
-    const model = parseDiagram('diagram workflow\nstart Begin');
+describe('parseDiagram — workflow (implemented) / architecture stub', () => {
+  test('workflow parses into a real model with a start node', () => {
+    const model = parseDiagram('diagram workflow\nstart Begin\nstop Done\nBegin -> Done');
     expect(model.kind).toBe('workflow');
-    const err = model.diagnostics.find((d) => d.severity === 'error');
-    expect(err).toBeDefined();
-    expect(err!.message).toContain('not implemented');
+    expect(model.workflow?.nodes.length).toBe(2);
+    expect(model.diagnostics.filter((d) => d.severity === 'error')).toHaveLength(0);
   });
   test('architecture returns a not-implemented error', () => {
     const model = parseDiagram('diagram architecture\nservice "Api"');
     expect(model.kind).toBe('architecture');
     expect(model.diagnostics.find((d) => d.severity === 'error')).toBeDefined();
   });
-  test('renderDiagram on a stub model produces a valid error SVG', () => {
-    const svg = renderDiagram(parseDiagram('diagram workflow'));
+  test('renderDiagram on an architecture stub produces a valid error SVG', () => {
+    const svg = renderDiagram(parseDiagram('diagram architecture\nservice "Api"'));
     expect(svg.startsWith('<svg')).toBe(true);
-    expect(svg).toContain('data-davinci-type="workflow"');
+    expect(svg).toContain('data-davinci-type="architecture"');
     expect(svg).toContain('</svg>');
+  });
+  test('renderDiagram on a workflow produces a real workflow SVG', () => {
+    const svg = renderDiagram(parseDiagram('diagram workflow\nstart S\nstop X\nS -> X'));
+    expect(svg).toContain('data-davinci-type="workflow"');
+    expect(svg).toContain('data-id="S"');
   });
 });
 

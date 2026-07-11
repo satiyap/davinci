@@ -29,6 +29,11 @@ const sequenceDiagramLanguage = StreamLanguage.define({
 
     // Title keyword
     if (stream.match(/^title\b/i)) return 'keyword';
+    // Diagram type + workflow keywords
+    if (stream.match(/^diagram\b/i)) return 'keyword';
+    if (stream.match(/^(start|stop|task|decision|subprocess|input|output|wait|fork|join)\b/i)) return 'keyword';
+    if (stream.match(/^(direction|lane|arrange)\b/i)) return 'keyword';
+    if (stream.match(/^end\s+lane\b/i)) return 'controlKeyword';
 
     // Participant type keywords (all variations)
     if (stream.match(/^(participant|actor|boundary|control|entity|database|collections|queue|rparticipant)\b/i)) return 'keyword';
@@ -192,6 +197,30 @@ const keywords = [
   { label: 'bottomparticipants false', type: 'keyword', info: 'Hide bottom participants', apply: 'bottomparticipants false' },
   { label: 'participantspacing', type: 'keyword', info: 'Set minimum participant spacing', apply: 'participantspacing 10' },
   { label: 'theme', type: 'keyword', info: 'Set theme (default, vivid, corporate, ocean, earth, neon)', apply: 'theme vivid' },
+  // ——— Workflow diagram keywords ———
+  { label: 'diagram sequence', type: 'keyword', info: 'Sequence diagram (default)', apply: 'diagram sequence\n' },
+  { label: 'diagram workflow', type: 'keyword', info: 'Workflow/flowchart diagram', apply: 'diagram workflow\n' },
+  { label: 'direction TB', type: 'keyword', info: 'Workflow rank axis: top→bottom', apply: 'direction TB' },
+  { label: 'direction LR', type: 'keyword', info: 'Workflow rank axis: left→right', apply: 'direction LR' },
+  { label: 'start', type: 'keyword', info: 'Workflow start node (pill)', apply: 'start ' },
+  { label: 'stop', type: 'keyword', info: 'Workflow stop node (pill)', apply: 'stop ' },
+  { label: 'task', type: 'keyword', info: 'Workflow task (rect)', apply: 'task ' },
+  { label: 'decision', type: 'keyword', info: 'Workflow decision (diamond)', apply: 'decision ' },
+  { label: 'subprocess', type: 'keyword', info: 'Workflow subprocess (double-border rect)', apply: 'subprocess ' },
+  { label: 'input', type: 'keyword', info: 'Workflow input (parallelogram)', apply: 'input ' },
+  { label: 'output', type: 'keyword', info: 'Workflow output (parallelogram)', apply: 'output ' },
+  { label: 'wait', type: 'keyword', info: 'Workflow wait (rounded + WAIT tag)', apply: 'wait ' },
+  { label: 'fork', type: 'keyword', info: 'Workflow fork bar', apply: 'fork ' },
+  { label: 'join', type: 'keyword', info: 'Workflow join bar', apply: 'join ' },
+  { label: 'lane', type: 'keyword', info: 'Swimlane block', apply: 'lane Label\n' },
+  { label: 'end lane', type: 'keyword', info: 'End a swimlane block', apply: 'end lane' },
+  { label: 'arrange rank same', type: 'keyword', info: 'Force nodes onto one rank', apply: 'arrange rank same A, B' },
+  { label: 'arrange before', type: 'keyword', info: 'rank(A) < rank(B)', apply: 'arrange A before B' },
+  { label: 'arrange order', type: 'keyword', info: 'Fixed relative order within a rank', apply: 'arrange order A, B, C' },
+  { label: 'arrange align', type: 'keyword', info: 'Same column (TB) / row (LR)', apply: 'arrange align A, B' },
+  { label: 'arrange spacing', type: 'keyword', info: 'rankGap [nodeGap] px', apply: 'arrange spacing 60 40' },
+  { label: 'arrange quality fast', type: 'keyword', info: 'Use the fast arrange tier', apply: 'arrange quality fast' },
+  { label: 'arrange quality tidy', type: 'keyword', info: 'Use the tidy arrange tier', apply: 'arrange quality tidy' },
 ];
 
 const snippets = [
@@ -290,6 +319,24 @@ const snippets = [
     type: 'snippet',
     info: 'Tear divider with height',
     apply: 'divider tear with height 30: Time passes'
+  },
+  {
+    label: 'workflow-diagram',
+    type: 'snippet',
+    info: 'Workflow diagram template',
+    apply: `diagram workflow
+title: Workflow Title
+direction TB
+
+start Begin
+task "Do work" as Work
+decision "OK?" as Check
+stop Done
+
+Begin -> Work
+Work -> Check
+Check -> Done: yes
+Check -> Work: no`
   },
   {
     label: 'basic-diagram',

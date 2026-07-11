@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { helpSections } from '../examples/help';
-import { parse, render } from '@davinci/engine';
+import { parseDiagram, renderDiagram } from '@davinci/engine';
 
 const emit = defineEmits<{
   (e: 'close'): void;
@@ -12,8 +12,7 @@ const activeIndex = ref(0);
 const section = computed(() => helpSections[activeIndex.value]);
 const svg = computed(() => {
   if (!section.value) return '';
-  const parsed = parse(section.value.code);
-  return render(parsed);
+  return renderDiagram(parseDiagram(section.value.code));
 });
 </script>
 
