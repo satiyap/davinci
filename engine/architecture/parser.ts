@@ -17,6 +17,7 @@ import type {
 } from '../types';
 import { nl, cleanName, resolveColor, parseStyleTokens, parseArrow, parseElementStyle } from '../core/lexer';
 import { diag, ErrorCodes, suggestKeyword } from '../core/diagnostics';
+import { resolveIcon, hasIconPack } from '../icons/registry';
 
 const ARCH_PATTERNS = {
   comment: /^\s*#/,
@@ -30,6 +31,7 @@ const ARCH_PATTERNS = {
   zoneEnd: /^\s*end\s*zone\s*$/i,
   // node kind "Name" as Alias [#fill] [#border]
   node: /^\s*(person|actor|service|app|gateway|database|cache|queue|storage|function|external|node)\s+(.+?)(?:\s+as\s+([A-Za-z_]\w*))?\s*$/i,
+  iconNode: /^\s*([a-z][a-z0-9]*)\.([a-z0-9-]+)\s+(.+?)(?:\s+as\s+([A-Za-z_]\w*))?\s*$/i,
   edge: /^\s*(.+?)\s*(<?--?>?>?|--?x)\s*(.+?)\s*(?::\s*(.*))?$/,
   layer: /^\s*layer\s+([A-Za-z_]\w*)\s+(.+?)\s*$/i,
   layerStyle: /^\s*layerstyle\s+(?:"([^"]+)"\s+as\s+)?([A-Za-z_]\w*)\s+(#[a-fA-F0-9]{3,8})\s+(#[a-fA-F0-9]{3,8})\s*$/i,
@@ -46,7 +48,7 @@ const ARCH_PATTERNS = {
 const ARCH_KEYWORDS = [
   'zone', 'end', 'person', 'actor', 'service', 'app', 'gateway', 'database', 'cache',
   'queue', 'storage', 'function', 'external', 'node', 'direction', 'theme', 'title',
-  'layer', 'layerstyle', 'arrange', 'iconpack', 'diagram',
+  'layer', 'layerstyle', 'arrange', 'iconpack', 'diagram', 'aws',
 ];
 
 const MAX_ZONE_DEPTH = 4;
@@ -205,6 +207,29 @@ export function parseArchitecture(input: string): ArchitectureModel {
       continue;
     }
 
+    // icon node: aws.lambda "Fn" as F
+    m = line.match(ARCH_PATTERNS.iconNode);
+    if (m) {
+      const pack = (m[1] ?? '').toLowerCase();
+      const iconName = (m[2] ?? '').toLowerCase();
+      const ref = `${pack}.${iconName}`;
+      const rawName = (m[3] ?? '').trim();
+      const alias = m[4] ? cleanName(m[4]) : undefined;
+      const { name: stripped, fill, border } = stripNodeStyle(rawName);
+      const name = cleanName(stripped);
+      const id = alias ?? name;
+      const zid = openZoneId();
+      const prev = nodes.get(id);
+      if (prev?.zoneId) { const pz = zones.find((z) => z.id === prev.zoneId); if (pz) pz.nodeIds = pz.nodeIds.filter((x) => x !== id); }
+      nodes.set(id, { id, name, kind: 'node', icon: ref, zoneId: zid, fill, border, lineNumber });
+      if (!nodeOrder.includes(id)) nodeOrder.push(id);
+      if (zid) zones.find((z) => z.id === zid)?.nodeIds.push(id);
+      if (!resolveIcon(ref)) {
+        diagnostics.push(diag(lineNumber, ErrorCodes.DV3001, 'warning', `Unknown icon "${ref}"; rendering as a generic node with an «${ref}» tag.`));
+      }
+      continue;
+    }
+
     // node
     m = line.match(ARCH_PATTERNS.node);
     if (m) {
@@ -237,6 +262,13 @@ export function parseArchitecture(input: string): ArchitectureModel {
   // Auto-close unclosed zones (DV2002).
   for (const z of zoneStack) {
     diagnostics.push(diag(lines.length, ErrorCodes.DV2002, 'warning', `Zone "${z.label}" was not closed; auto-closed at end of file.`));
+  }
+
+  // Validate iconpack declarations (DV3002: unknown pack).
+  for (const pack of iconpacks) {
+    if (!hasIconPack(pack)) {
+      diagnostics.push(diag(0, ErrorCodes.DV3002, 'warning', `iconpack "${pack}" is not known; icons from it will render as generic nodes.`));
+    }
   }
 
   // Validate arrange hints against declared node ids.

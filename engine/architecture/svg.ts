@@ -11,6 +11,8 @@ import { getTheme } from '../themes';
 import { renderLayerLegend } from '../core/legend';
 import { buildPath, round } from '../graph/route';
 import { layoutArchitecture, type ArchNodeRect } from './layout';
+import { getZonePreset } from './zone-presets';
+import { resolveIcon } from '../icons/registry';
 
 const NODE_FONT = 13;
 const STEREO_FONT = 8.5;
@@ -146,10 +148,23 @@ export function renderArchitecture(model: ArchitectureModel, themeName = 'defaul
   for (const zid of zoneIds) {
     const zb = layout.zoneBoxes.get(zid)!;
     const zone = model.zones.find((z) => z.id === zid)!;
-    const fill = zone.fill ?? '#F8FAFC';
-    const border = '#94A3B8';
-    body += `<rect x="${round(zb.x)}" y="${round(zb.y)}" width="${round(zb.w)}" height="${round(zb.h)}" rx="10" fill="${fill}" fill-opacity="0.45" stroke="${border}" stroke-width="1.2" stroke-dasharray="${zone.kind ? '5 3' : 'none'}"/>`;
-    body += `<text x="${round(zb.x + 12)}" y="${round(zb.y + 20)}" font-family="Arial, sans-serif" font-size="13" font-weight="600" fill="${theme.zoneLabel ?? '#232F3E'}"${zone.kind ? ' font-style="italic"' : ''}>${esc(zone.label)}</text>`;
+    const preset = getZonePreset(zone.kind);
+    const fill = zone.fill ?? preset?.fillTint ?? '#F8FAFC';
+    const border = preset?.border ?? '#94A3B8';
+    const rx = preset?.rx ?? 10;
+    const dashAttr = preset?.dash === 'dashed' ? ' stroke-dasharray="5 3"' : '';
+    body += `<rect x="${round(zb.x)}" y="${round(zb.y)}" width="${round(zb.w)}" height="${round(zb.h)}" rx="${rx}" fill="${fill}" fill-opacity="0.45" stroke="${border}" stroke-width="1.2"${dashAttr}/>`;
+    const labelColor = preset?.labelColor ?? theme.zoneLabel ?? '#232F3E';
+    const labelItalic = preset?.labelItalic ? ' font-style="italic"' : '';
+    const labelX = preset?.badge ? round(zb.x + 34) : round(zb.x + 12);
+    body += `<text x="${labelX}" y="${round(zb.y + 20)}" font-family="Arial, sans-serif" font-size="13" font-weight="600" fill="${labelColor}"${labelItalic}>${esc(zone.label)}</text>`;
+    if (preset?.badge) {
+      const bx = round(zb.x + 8), by = round(zb.y + 6);
+      body += `<rect x="${bx}" y="${by}" width="24" height="24" rx="2" fill="${preset.badge.fill}"/>`;
+      if (preset.badge.glyph) {
+        body += `<text x="${bx + 12}" y="${by + 17}" font-family="Arial, sans-serif" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">${esc(preset.badge.glyph)}</text>`;
+      }
+    }
   }
 
   // Edges.
@@ -173,11 +188,27 @@ export function renderArchitecture(model: ArchitectureModel, themeName = 'defaul
   for (const node of model.nodes) {
     const r = layout.nodeRects.get(node.id);
     if (!r) continue;
-    const stroke = nodeStroke(node, theme, model);
-    const fill = nodeFill(node, theme, model);
     body += `<g data-id="${esc(node.id)}" data-line="${node.lineNumber}">`;
-    body += paintShape(node, r, stroke, fill);
-    body += nodeLabel(node, r, stroke);
+    if (node.icon) {
+      const inner = resolveIcon(node.icon);
+      const iconX = round(r.x + (r.w - 56) / 2);
+      const iconY = round(r.y);
+      if (inner) {
+        body += `<svg x="${iconX}" y="${iconY}" width="56" height="56" viewBox="0 0 64 64">${inner}</svg>`;
+      } else {
+        // unknown icon → generic box with «aws.name» tag
+        const stroke = nodeStroke(node, theme, model);
+        body += `<rect x="${round(r.x)}" y="${round(r.y)}" width="${round(r.w)}" height="${round(r.h)}" rx="4" fill="#ffffff" stroke="${stroke}" stroke-width="1.5"/>`;
+        body += `<text x="${round(r.x + r.w / 2)}" y="${round(r.y + 12)}" font-family="Arial, sans-serif" font-size="8.5" letter-spacing="0.6" fill="${stroke}" text-anchor="middle">${esc('«' + node.icon + '»').toUpperCase()}</text>`;
+        body += `<text x="${round(r.x + r.w / 2)}" y="${round(r.y + r.h / 2 + 4)}" font-family="Arial, sans-serif" font-size="13" fill="#0f172a" text-anchor="middle">${esc(node.name || node.id)}</text>`;
+      }
+      body += `<text x="${round(r.x + r.w / 2)}" y="${round(r.y + 56 + 14)}" font-family="Arial, sans-serif" font-size="13" fill="#0f172a" text-anchor="middle">${esc(node.name || node.id)}</text>`;
+    } else {
+      const stroke = nodeStroke(node, theme, model);
+      const fill = nodeFill(node, theme, model);
+      body += paintShape(node, r, stroke, fill);
+      body += nodeLabel(node, r, stroke);
+    }
     body += '</g>';
   }
 

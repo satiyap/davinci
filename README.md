@@ -55,12 +55,19 @@ end
 - **6 built-in themes** — default, vivid, corporate, ocean, earth, neon
 - **Architectural layers** — color-code participants by tier (app, service, datastore, etc.) with auto-generated legends
 - **Full UML stereotypes** — actor, boundary, control, entity, database, collections, queue
+- **Three diagram types** — `diagram sequence` (the default), `diagram workflow` (flowcharts with decisions, swimlanes, arrange hints), and `diagram architecture` (nested zones, typed nodes, protocol edges)
+- **AWS zones + icon nodes** — `zone vpc "Prod"`, `aws.lambda "Fn" as F`; see `docs/icons-aws.md` for the full icon manifest
 - **Combined fragments** — alt/else, loop, par/and, opt, break, critical, ref, and 10 more
 - **Rich styling** — per-participant colors, message colors, activation colors, lifeline styles, global overrides
 - **Text formatting** — `**bold**`, `//italic//`, `__underline__`, `~~strikethrough~~`, multiline with `\n`
 - **Export** — SVG and PNG, or share via compressed URL
 - **Static site** — build once, deploy anywhere (GitHub Pages, S3, local file), no server needed
 - **CLI as a single binary** — the same engine, compiled to a standalone executable for scripting and CI
+
+> **AWS Architecture Icons** © Amazon Web Services, used per the asset package terms.
+> The bundled core icons are simple placeholder glyphs; run
+> `scripts/build-icon-packs.ts` with the official asset zip to render the real
+> AWS Architecture Icons (see `MAINTAINING.md`).
 
 ## Quick Start
 

@@ -295,6 +295,33 @@ layer edge Web, GW
 layer data DB, Redis
 ```
 
+### Typed zones & icon nodes (Phase 3)
+
+A zone may carry a **kind** that applies official group styling (border, dash,
+corner badge, fill tint). AWS kinds: `aws-cloud`, `region`, `az`, `vpc`,
+`subnet-public`, `subnet-private`, `security-group`, `asg`, `account`. Unknown
+kinds fall back to a generic zone with a `DV2003` warning.
+
+```
+zone vpc "Prod VPC"
+zone subnet-public "Public subnet"
+```
+
+A dotted node kind `aws.<name>` is an **icon node** — it renders the official
+icon (56×56) with the label beneath. Declare intent with `iconpack aws`.
+Unknown icon names fall back to a generic node with an `«aws.name»` tag
+(`DV3001` warning); an unknown pack name gives `DV3002`.
+
+```
+iconpack aws
+aws.lambda "Thumbnailer" as Thumb
+aws.s3 "Uploads (S3)" as S3
+aws.alb "App LB" as ALB        # alias of aws.elastic-load-balancing
+```
+
+See [`docs/icons-aws.md`](icons-aws.md) for the full icon name manifest.
+
+
 ---
 
 ## Comments

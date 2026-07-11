@@ -64,6 +64,10 @@ export function measureArchNode(node: ArchNode): { w: number; h: number } {
   const textW = maxLineWidth(text, NODE_FONT);
   const lines = text.split('\n').length;
   const textH = lines * NODE_FONT * LINE_H;
+  if (node.icon) {
+    // 56×56 icon + label beneath
+    return { w: Math.max(56, textW + 16), h: 56 + textH + 8 };
+  }
   const hasStereo = ['service', 'app', 'cache', 'function'].includes(node.kind);
   const stereoH = hasStereo ? STEREO_FONT * LINE_H + 2 : 0;
   switch (node.kind) {

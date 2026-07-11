@@ -19,3 +19,7 @@ export * from './types';
 // ——— new: multi-type dispatch ———
 export { detectDiagramType, parseDiagram, renderDiagram } from './dispatch';
 export { diag, suggestKeyword, editDistance, ErrorCodes } from './core/diagnostics';
+export { resolveIcon, hasIconPack, listIcons, registerIconPack, ICON_ALIASES } from './icons/registry';
+export type { IconPack } from './icons/registry';
+export { getZonePreset, ZONE_PRESETS } from './architecture/zone-presets';
+export type { ZonePreset } from './architecture/zone-presets';

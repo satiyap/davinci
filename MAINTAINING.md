@@ -66,6 +66,25 @@ cd cli && bun install && bun run build
 (no Node/Bun install required to run it). Build one per target platform with
 `bun build --compile --target=<platform>` when distributing.
 
+
+
+## Icon packs (Phase 3)
+
+The engine ships a small curated AWS core pack at
+`engine/icons/packs/aws-core.ts` (placeholder glyphs, data-only, registered
+lazily by `engine/icons/registry.ts`). To regenerate it with the **official**
+AWS Architecture Icons:
+
+1. Download the asset zip from https://aws.amazon.com/architecture/icons
+   (do not commit the zip).
+2. `bun run scripts/build-icon-packs.ts /path/to/AWS-Architecture-Icons.zip`
+3. Review the regenerated `engine/icons/packs/aws-core.ts` and
+   `docs/icons-aws.md` before committing.
+
+Front-ends register additional packs via `registerIconPack`; `resolveIcon`
+applies aliases (`docs/icons-aws.md` lists them). Unknown icons degrade to a
+generic node with a `DV3001` warning — diagrams never fail.
+
 ## Notes
 
 - `cli/dist/` and all `node_modules/` are git-ignored; `cli/bun.lock` is committed.
