@@ -90,10 +90,23 @@ describe('icons — parser integration', () => {
 
 describe('icons — tech pack (hotfix-09)', () => {
   const REFS = [
-    'postgres', 'mysql', 'mongodb', 'redis', 'elasticsearch', 'cassandra',
-    'kafka', 'rabbitmq', 'nginx', 'docker', 'kubernetes', 'helm', 'terraform',
-    'ansible', 'prometheus', 'grafana', 'jenkins', 'github-actions',
-    'vault', 'keycloak', 'clickhouse',
+    'airflow', 'akamai', 'alpine', 'angular', 'ansible', 'apache', 'archlinux', 'argo',
+    'auth0', 'bitbucket', 'bun', 'caddy', 'cassandra', 'celery', 'ceph', 'chef', 'cilium',
+    'circleci', 'clickhouse', 'cloudflare', 'consul', 'couchdb', 'dask', 'databricks',
+    'datadog', 'debian', 'deno', 'digitalocean', 'django', 'docker', 'drone', 'duckdb',
+    'elasticsearch', 'elixir', 'envoy', 'etcd', 'express', 'fastapi', 'fastly', 'fedora',
+    'flask', 'flink', 'git', 'gitea', 'github', 'github-actions', 'gitlab', 'go', 'grafana',
+    'graphite', 'graphql', 'hadoop', 'helm', 'hive', 'huggingface', 'influxdb', 'istio',
+    'jaeger', 'javascript', 'jenkins', 'jupyter', 'kafka', 'keras', 'keycloak', 'kibana',
+    'kong', 'kotlin', 'kubernetes', 'laravel', 'linkerd', 'linux', 'logstash', 'mariadb',
+    'minio', 'mongodb', 'mysql', 'neo4j', 'nestjs', 'netlify', 'newrelic', 'nextjs', 'nginx',
+    'nodejs', 'nomad', 'nuxt', 'okta', 'ollama', 'openjdk', 'opensearch', 'opentelemetry',
+    'packer', 'php', 'planetscale', 'podman', 'postgres', 'prisma', 'prometheus', 'pulsar',
+    'pulumi', 'puppet', 'python', 'pytorch', 'rabbitmq', 'rancher', 'react', 'redhat', 'redis',
+    'ruby', 'rust', 'scala', 'scikitlearn', 'sentry', 'snowflake', 'spark', 'splunk', 'spring',
+    'sqlite', 'supabase', 'svelte', 'swagger', 'teamcity', 'tensorflow', 'terraform', 'tomcat',
+    'traefik', 'travis-ci', 'trino', 'typescript', 'ubuntu', 'vagrant', 'vault', 'vercel',
+    'vue',
   ];
 
   test('every tech ref resolves to a transparent brand-colored glyph', () => {
