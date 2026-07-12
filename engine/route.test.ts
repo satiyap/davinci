@@ -14,6 +14,18 @@ const reproDir = join(import.meta.dir, 'testdata', 'repro');
 interface ParsedPath { edge: string; d: string; }
 interface Pt { x: number; y: number; }
 
+// Rendering is deterministic and the same files are asserted against by many
+// tests; render each file once and share the SVG.
+const renderCache = new Map<string, string>();
+function renderFile(path: string): string {
+  let svg = renderCache.get(path);
+  if (svg === undefined) {
+    svg = renderDiagram(parseDiagram(readFileSync(path, 'utf-8')));
+    renderCache.set(path, svg);
+  }
+  return svg;
+}
+
 /** All non-sequence examples + the repro, as (name, dsl path) pairs. */
 function diagramFiles(): { name: string; path: string }[] {
   const files = readdirSync(examplesDir)
@@ -64,7 +76,7 @@ function collinear(a: Pt, b: Pt, c: Pt): boolean {
 describe('Hotfix 03 R1 — route grammar', () => {
   for (const { name, path } of diagramFiles()) {
     test(`${name}: first and last segment >= 16px (unless total < 40px)`, () => {
-      const svg = renderDiagram(parseDiagram(readFileSync(path, 'utf-8')));
+      const svg = renderFile(path);
       for (const { d, edge } of parseEdgePaths(svg)) {
         const pts = parsePoints(d);
         if (pts.length < 2) continue;
@@ -78,7 +90,7 @@ describe('Hotfix 03 R1 — route grammar', () => {
     });
 
     test(`${name}: no segment shorter than 4px`, () => {
-      const svg = renderDiagram(parseDiagram(readFileSync(path, 'utf-8')));
+      const svg = renderFile(path);
       for (const { d } of parseEdgePaths(svg)) {
         const pts = parsePoints(d);
         for (let i = 0; i < pts.length - 1; i++) {
@@ -88,7 +100,7 @@ describe('Hotfix 03 R1 — route grammar', () => {
     });
 
     test(`${name}: no collinear consecutive points`, () => {
-      const svg = renderDiagram(parseDiagram(readFileSync(path, 'utf-8')));
+      const svg = renderFile(path);
       for (const { d } of parseEdgePaths(svg)) {
         const pts = parsePoints(d);
         for (let i = 1; i < pts.length - 1; i++) {
@@ -104,7 +116,7 @@ describe('Hotfix 03 R2 — symmetric nudging (ported to TRACK_PITCH, Hotfix 05 V
     // The OTT repro has parallel edges (Viewer -> TV/Mobile/Web, TV/Mobile/Web -> GW).
     // Hotfix 05 supersedes NUDGE_PITCH (10) with TRACK_PITCH (12): tracks are
     // allocated symmetrically around the carrier window's center line.
-    const svg = renderDiagram(parseDiagram(readFileSync(join(reproDir, 'ott-streaming.dsl'), 'utf-8')));
+    const svg = renderFile(join(reproDir, 'ott-streaming.dsl'));
     const paths = parseEdgePaths(svg);
     // Group 4-point Z routes by their mid-segment track (bucketed to TRACK_PITCH).
     const P = 12; // TRACK_PITCH
@@ -135,7 +147,7 @@ describe('Hotfix 03 R2 — symmetric nudging (ported to TRACK_PITCH, Hotfix 05 V
 describe('Hotfix 03 R4 — edge labels', () => {
   for (const { name, path } of diagramFiles()) {
     test(`${name}: zero <rect> elements associated with edge labels`, () => {
-      const svg = renderDiagram(parseDiagram(readFileSync(path, 'utf-8')));
+      const svg = renderFile(path);
       // Edge labels used to be drawn on <rect ... opacity="0.92">. There should
       // be none of those now (the only rects are nodes, zones, lanes, legend chips).
       const labelRects = svg.match(/<rect[^>]*opacity="0\.92"/g);
@@ -143,7 +155,7 @@ describe('Hotfix 03 R4 — edge labels', () => {
     });
 
     test(`${name}: every edge label emits exactly two <text> nodes (halo + fill)`, () => {
-      const svg = renderDiagram(parseDiagram(readFileSync(path, 'utf-8')));
+      const svg = renderFile(path);
       const paths = parseEdgePaths(svg);
       let labeledEdges = 0;
       let haloTexts = 0;
@@ -168,17 +180,17 @@ describe('Hotfix 03 R4 — edge labels', () => {
 
 describe('Hotfix 03 R5 / Hotfix 08 — person icon', () => {
   test('OTT repro: person figure is the detached-head outline bust', () => {
-    const svg = renderDiagram(parseDiagram(readFileSync(join(reproDir, 'ott-streaming.dsl'), 'utf-8')));
+    const svg = renderFile(join(reproDir, 'ott-streaming.dsl'));
     expect(svg).toContain('r="9"'); // detached head of the bust (Hotfix 08)
   });
 
   test('arch-payments: person figure is the detached-head outline bust', () => {
-    const svg = renderDiagram(parseDiagram(readFileSync(join(examplesDir, 'arch-payments.dsl'), 'utf-8')));
+    const svg = renderFile(join(examplesDir, 'arch-payments.dsl'));
     expect(svg).toContain('r="9"'); // detached head of the bust (Hotfix 08)
   });
 
   test('arch-tb: person figure is the detached-head outline bust', () => {
-    const svg = renderDiagram(parseDiagram(readFileSync(join(examplesDir, 'arch-tb.dsl'), 'utf-8')));
+    const svg = renderFile(join(examplesDir, 'arch-tb.dsl'));
     expect(svg).toContain('r="9"'); // detached head of the bust (Hotfix 08)
   });
 });
@@ -188,7 +200,7 @@ describe('Hotfix 03 — H4 invariants still pass', () => {
     test(`${name}: no segment through non-endpoint node bboxes`, () => {
       // This is covered by the existing architecture.test.ts H4.2 tests;
       // here we just verify the SVG still renders without error.
-      const svg = renderDiagram(parseDiagram(readFileSync(path, 'utf-8')));
+      const svg = renderFile(path);
       expect(svg.startsWith('<svg')).toBe(true);
     });
   }
@@ -196,7 +208,7 @@ describe('Hotfix 03 — H4 invariants still pass', () => {
   test('sequence goldens remain byte-identical (not affected by R1-R5)', () => {
     const seqFiles = ['auth', 'basic', 'notes', 'error-handling', 'microservices', 'websocket', 'ssl-handshake'];
     for (const f of seqFiles) {
-      const svg = renderDiagram(parseDiagram(readFileSync(join(examplesDir, `${f}.dsl`), 'utf-8')));
+      const svg = renderFile(join(examplesDir, `${f}.dsl`));
       const golden = readFileSync(join(import.meta.dir, 'testdata', 'golden', `${f}.svg`), 'utf-8');
       expect(svg).toBe(golden);
     }
@@ -278,7 +290,7 @@ function parseNodeRects(svg: string): Map<string, { x: number; y: number; w: num
 describe('Hotfix 04 P3 — arrowhead landing regression assertions', () => {
   for (const { name, path } of [...diagramFiles(), ...archFiles()]) {
     test(`${name}: mangled-head guard — every final segment >= 12px`, () => {
-      const svg = renderDiagram(parseDiagram(readFileSync(path, 'utf-8')));
+      const svg = renderFile(path);
       for (const { d } of parseEdgePaths(svg)) {
         const pts = parsePoints(d);
         if (pts.length < 2) continue;
@@ -294,7 +306,7 @@ describe('Hotfix 04 P3 — arrowhead landing regression assertions', () => {
 
   for (const { name, path } of archFiles()) {
     test(`${name}: corner guard — no endpoint within 10px of a shape corner`, () => {
-      const svg = renderDiagram(parseDiagram(readFileSync(path, 'utf-8')));
+      const svg = renderFile(path);
       const rects = parseNodeRects(svg);
       for (const { d } of parseEdgePaths(svg)) {
         const pts = parsePoints(d);
@@ -360,7 +372,7 @@ Wide -> Target: connect`;
 
   for (const { name, path } of [...diagramFiles()]) {
     test(`${name}: P5 — no two labels with different text overlap`, () => {
-      const svg = renderDiagram(parseDiagram(readFileSync(path, 'utf-8')));
+      const svg = renderFile(path);
       // Extract label positions from halo text (stroke-width="3.5").
       const re = /<text x="([\d.]+)" y="([\d.]+)"[^>]*stroke-width="3\.5"[^>]*>([^<]+)<\/text>/g;
       const labels: { x: number; y: number; text: string }[] = [];
@@ -384,7 +396,7 @@ Wide -> Target: connect`;
   test('sequence goldens remain byte-identical (not affected by P1-P3)', () => {
     const seqFiles = ['auth', 'basic', 'notes', 'error-handling', 'microservices', 'websocket', 'ssl-handshake'];
     for (const f of seqFiles) {
-      const svg = renderDiagram(parseDiagram(readFileSync(join(examplesDir, `${f}.dsl`), 'utf-8')));
+      const svg = renderFile(join(examplesDir, `${f}.dsl`));
       const golden = readFileSync(join(import.meta.dir, 'testdata', 'golden', `${f}.svg`), 'utf-8');
       expect(svg).toBe(golden);
     }
