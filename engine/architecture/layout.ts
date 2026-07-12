@@ -13,16 +13,16 @@ import type {
   ArchEdge,
   LayerStyle,
 } from '../types';
-import type { ArrangeConstraints, ArrangeOptions, ArrangeResult } from '../graph/arrange';
+import type { ArrangeConstraints, ArrangeOptions, ArrangeResult, ArrangeSeed } from '../graph/arrange';
 import { arrange } from '../graph/arrange';
 import { getTheme } from '../themes';
 import { maxLineWidth } from '../core/text';
 import {
   buildPath, round, labelHaloWidth,
-  isVertSide, CORNER_KEEPOUT, clearLabelAnchor, decollideLabels,
+  isVertSide, CORNER_KEEPOUT, clearLabelAnchor, decollideLabels, collapseRoute,
   type Pt, type Side,
 } from '../graph/route';
-import { planEdges } from '../graph/channel';
+import { planEdges, PORT_PITCH } from '../graph/channel';
 
 const NODE_FONT = 13;
 const STEREO_FONT = 8.5;
@@ -78,6 +78,8 @@ export interface ArchitectureLayout {
   edgeRoutes: ArchEdgeRoute[];
   usedLayers: Map<string, LayerStyle>;
   metrics: ArrangeResult['metrics'];
+  /** Metrics measured from the final routed polylines, after flattening. */
+  routedScore: RoutedScore;
 }
 
 /** Measure an architecture node's box from its kind + label. */
@@ -136,7 +138,40 @@ export function shapeBBox(kind: ArchNode['kind'], r: { x: number; y: number; w: 
   return { x: r.x, y: r.y, w: r.w, h: r.h };
 }
 
+/**
+ * Full routed multi-start for tidy architecture diagrams. Each seed runs the
+ * complete recursive zone layout, flattening and channel router. Selection is
+ * therefore based on visible polyline geometry, not only layered-graph proxies.
+ */
 export function layoutArchitecture(model: ArchitectureModel): ArchitectureLayout {
+  if ((model.hints.quality ?? 'tidy') !== 'tidy' || model.nodes.length > 80) {
+    return layoutArchitectureCandidate(model, 'declaration');
+  }
+  const seeds: ArrangeSeed[] = ['declaration', 'topology', 'topology-reverse', 'reverse'];
+  const plans: ArrangeSeedPlan[] = [...seeds];
+  // A single global seed correlates every nested zone's starting order and
+  // explores only four points in a combinatorial space. Mixed deterministic
+  // plans let each container start differently; final routed scoring still
+  // chooses the winner, so declaration order is never a hidden constraint.
+  for (let offset = 0; offset < seeds.length; offset++) {
+    plans.push((container) => seeds[(containerHash(container) + offset) % seeds.length]!);
+    plans.push((container) => seeds[(containerHash(container) * 3 + offset) % seeds.length]!);
+  }
+  const candidates = plans.map((plan) => layoutArchitectureCandidate(model, plan));
+  candidates.sort((a, b) => compareRoutedScore(a.routedScore, b.routedScore));
+  return candidates[0]!;
+}
+
+type ArrangeSeedPlan = ArrangeSeed | ((container: string | undefined) => ArrangeSeed);
+
+function containerHash(container: string | undefined): number {
+  const text = container ?? '__root__';
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) >>> 0;
+  return h;
+}
+
+function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSeed: ArrangeSeedPlan): ArchitectureLayout {
   const { nodes, edges, zones, hints, direction, title } = model;
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const zoneMap = new Map(zones.map((z) => [z.id, z]));
@@ -228,6 +263,7 @@ export function layoutArchitecture(model: ArchitectureModel): ArchitectureLayout
       quality: hints.quality ?? 'tidy',
       rankGap: hints.rankGap ?? 50,
       nodeGap: hints.nodeGap ?? 40,
+      seed: typeof arrangeSeed === 'function' ? arrangeSeed(container) : arrangeSeed,
     };
     const result = arrange(items, [...induced.values()], constraints, opts);
     // Items with no induced edges stack in declaration order in rank 0.
@@ -298,7 +334,345 @@ export function layoutArchitecture(model: ArchitectureModel): ArchitectureLayout
   //    carrier (inter-band channel or inter-row highway); ports are allocated
   //    at PORT_PITCH. The planner may adjust geometry (V3) — nodeRects and
   //    zoneBoxes are shared mutable state.
-  const edgeRoutes = routeArchEdges(edges, nodeRects, zoneBoxes, nodeMap, direction);
+  let edgeRoutes = routeArchEdges(
+    edges, nodeRects, zoneBoxes, nodeMap, direction,
+    (hints.quality ?? 'tidy') === 'tidy',
+  );
+
+  // Routing can expand rows/port capacity after the recursive container
+  // arrangement has been flattened. Re-pack root zone siblings on the cross
+  // axis and reroute so that this feedback can never leave two enclosing
+  // rectangles intersecting (notably Media Processing / Edge & Delivery in
+  // the OTT repro). Moving a root zone moves its complete subtree.
+  const shiftRootZone = (rootId: string, delta: number, axis: 'main' | 'cross' = 'cross') => {
+    const belongsToRoot = (zoneId: string | undefined): boolean => {
+      let cur = zoneId;
+      while (cur) {
+        if (cur === rootId) return true;
+        cur = zoneMap.get(cur)?.parentId;
+      }
+      return false;
+    };
+    for (const z of zones) {
+      if (!belongsToRoot(z.id)) continue;
+      const box = zoneBoxes.get(z.id);
+      if (!box) continue;
+      if ((direction === 'LR') === (axis === 'main')) box.x += delta; else box.y += delta;
+    }
+    for (const n of nodes) {
+      if (!belongsToRoot(n.zoneId)) continue;
+      const box = nodeRects.get(n.id);
+      if (!box) continue;
+      if ((direction === 'LR') === (axis === 'main')) box.x += delta; else box.y += delta;
+    }
+  };
+
+  const separateRootZones = (): boolean => {
+    const roots = zones.filter((z) => !z.parentId && zoneBoxes.has(z.id));
+    const gap = hints.nodeGap ?? 40;
+    let moved = false;
+
+    // First enforce breathing room along the flow axis for zones whose
+    // cross-axis spans overlap. Router growth may consume the gap originally
+    // reserved by arrange(), even when the rectangles do not intersect.
+    const flowOrder = [...roots].sort((a, b) => {
+      const aa = zoneBoxes.get(a.id)!, bb = zoneBoxes.get(b.id)!;
+      return direction === 'LR' ? aa.x - bb.x : aa.y - bb.y;
+    });
+    for (let i = 0; i < flowOrder.length; i++) {
+      const a = zoneBoxes.get(flowOrder[i]!.id)!;
+      for (let j = i + 1; j < flowOrder.length; j++) {
+        const b = zoneBoxes.get(flowOrder[j]!.id)!;
+        const crossOverlap = direction === 'LR'
+          ? a.y < b.y + b.h && b.y < a.y + a.h
+          : a.x < b.x + b.w && b.x < a.x + a.w;
+        if (!crossOverlap) continue;
+        const currentGap = direction === 'LR'
+          ? b.x - (a.x + a.w)
+          : b.y - (a.y + a.h);
+        // Negative gap means same-rank/overlapping flow spans; the cross-axis
+        // packing pass below resolves that without changing graph rank.
+        if (currentGap < -0.5) continue;
+        const deficit = gap - currentGap;
+        if (deficit > 0.5) {
+          shiftRootZone(flowOrder[j]!.id, deficit, 'main');
+          moved = true;
+        }
+      }
+    }
+
+    const crossOrder = [...roots]
+      .sort((a, b) => {
+        const aa = zoneBoxes.get(a.id)!, bb = zoneBoxes.get(b.id)!;
+        return direction === 'LR' ? aa.y - bb.y : aa.x - bb.x;
+      });
+    for (let i = 0; i < crossOrder.length; i++) {
+      const a = zoneBoxes.get(crossOrder[i]!.id)!;
+      for (let j = i + 1; j < crossOrder.length; j++) {
+        const b = zoneBoxes.get(crossOrder[j]!.id)!;
+        const mainOverlap = direction === 'LR'
+          ? Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
+          : Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+        const crossOverlap = direction === 'LR'
+          ? a.y + a.h + gap - b.y
+          : a.x + a.w + gap - b.x;
+        if (mainOverlap > 0.5 && crossOverlap > 0.5) {
+          shiftRootZone(crossOrder[j]!.id, crossOverlap);
+          moved = true;
+        }
+      }
+    }
+    return moved;
+  };
+
+  // Two rounds are sufficient: the first repairs router growth, the second
+  // validates any geometry feedback caused by rerouting the shifted zones.
+  for (let pass = 0; pass < 2 && separateRootZones(); pass++) {
+    edgeRoutes = routeArchEdges(
+      edges, nodeRects, zoneBoxes, nodeMap, direction,
+      (hints.quality ?? 'tidy') === 'tidy',
+    );
+  }
+
+  // Tidy alignment-target search. Track/port swaps optimize a fixed node
+  // placement; this complementary pass tries the finite, meaningful node
+  // translations implied by incident ports. Restrict it to uncontained nodes
+  // with at most two edges (external/leaf-adjacent systems), reroute the whole
+  // graph for every legal target, and retain only a globally better result.
+  if ((hints.quality ?? 'tidy') === 'tidy') {
+    const degree = new Map<string, number>();
+    for (const e of edges) {
+      degree.set(e.from, (degree.get(e.from) ?? 0) + 1);
+      degree.set(e.to, (degree.get(e.to) ?? 0) + 1);
+    }
+    const geometryScore = (routes: ArchEdgeRoute[]): RoutedScore => {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const r of nodeRects.values()) {
+        minX = Math.min(minX, r.x); minY = Math.min(minY, r.y);
+        maxX = Math.max(maxX, r.x + r.w); maxY = Math.max(maxY, r.y + r.h);
+      }
+      for (const z of zoneBoxes.values()) {
+        minX = Math.min(minX, z.x); minY = Math.min(minY, z.y);
+        maxX = Math.max(maxX, z.x + z.w); maxY = Math.max(maxY, z.y + z.h);
+      }
+      return scoreRoutedLayout({
+        width: Math.max(0, maxX - minX), height: Math.max(0, maxY - minY),
+        nodeRects, zoneBoxes, edgeRoutes: routes,
+      } as ArchitectureLayout);
+    };
+    const candidateNodes = nodes.filter((n) => !n.zoneId && (degree.get(n.id) ?? 0) <= 2);
+    let bestScore = geometryScore(edgeRoutes);
+    for (const n of candidateNodes) {
+      const rect = nodeRects.get(n.id);
+      if (!rect) continue;
+      const targets = new Set<number>();
+      const addTarget = (base: number) => {
+        // A reroute may reverse the two legal slots of a two-edge port group.
+        // Explore the center target plus half/full PORT_PITCH neighbours rather
+        // than assuming the current offset survives the candidate placement.
+        for (const offset of [0, -7, 7, -14, 14]) targets.add(base + offset);
+      };
+      for (const route of edgeRoutes) {
+        if (route.points.length < 2) continue;
+        if (route.edge.from === n.id) {
+          const own = route.points[0]!, far = route.points[route.points.length - 1]!;
+          addTarget((direction === 'LR' ? rect.y : rect.x)
+            + (direction === 'LR' ? far.y - own.y : far.x - own.x));
+        } else if (route.edge.to === n.id) {
+          const own = route.points[route.points.length - 1]!, far = route.points[0]!;
+          addTarget((direction === 'LR' ? rect.y : rect.x)
+            + (direction === 'LR' ? far.y - own.y : far.x - own.x));
+        }
+      }
+      const original = direction === 'LR' ? rect.y : rect.x;
+      for (const target of [...targets].sort((a, b) => Math.abs(a - original) - Math.abs(b - original))) {
+        const delta = target - original;
+        if (Math.abs(delta) < 0.5 || Math.abs(delta) > 96) continue;
+        const next = { ...rect, ...(direction === 'LR' ? { y: target } : { x: target }) };
+        const hitsNode = [...nodeRects.values()].some((o) => o.id !== n.id
+          && next.x < o.x + o.w + 8 && o.x < next.x + next.w + 8
+          && next.y < o.y + o.h + 8 && o.y < next.y + next.h + 8);
+        if (hitsNode) continue;
+        const entersZone = [...zoneBoxes.values()].some((z) => {
+          const before = rect.x < z.x + z.w && z.x < rect.x + rect.w
+            && rect.y < z.y + z.h && z.y < rect.y + rect.h;
+          const after = next.x < z.x + z.w && z.x < next.x + next.w
+            && next.y < z.y + z.h && z.y < next.y + next.h;
+          return after && !before;
+        });
+        if (entersZone) continue;
+
+        if (direction === 'LR') rect.y = target; else rect.x = target;
+        const candidateRoutes = edgeRoutes.map((route) => {
+          const pts = route.points.map((p) => ({ ...p }));
+          if (route.edge.from === n.id && pts.length >= 2) {
+            if (direction === 'LR') { pts[0]!.y += delta; pts[1]!.y += delta; }
+            else { pts[0]!.x += delta; pts[1]!.x += delta; }
+          } else if (route.edge.to === n.id && pts.length >= 2) {
+            const last = pts.length - 1;
+            if (direction === 'LR') { pts[last]!.y += delta; pts[last - 1]!.y += delta; }
+            else { pts[last]!.x += delta; pts[last - 1]!.x += delta; }
+          }
+          return makeRoute(route.edge, collapseRoute(pts));
+        });
+        const allCandidatePts = candidateRoutes.map((r) => r.points);
+        for (const route of candidateRoutes) {
+          if (!route.edge.label || route.labelW <= 0) continue;
+          const anchor = clearLabelAnchor(route.points, allCandidatePts, route.labelW);
+          route.labelX = anchor.x;
+          route.labelY = anchor.y - 6;
+        }
+        decollideLabels(candidateRoutes);
+        const score = geometryScore(candidateRoutes);
+        if (compareRoutedScore(score, bestScore) < 0) {
+          edgeRoutes = candidateRoutes;
+          bestScore = score;
+          break;
+        }
+        if (direction === 'LR') rect.y = original; else rect.x = original;
+      }
+    }
+
+    // Final legal-port alignment search for short Z routes. Layout/routing
+    // feedback may invalidate an earlier snap without changing node geometry;
+    // try either endpoint at the opposite port coordinate and keep the change
+    // only when the complete routed score improves.
+    const endpointSide = (r: ArchNodeRect, p: Pt): Side => {
+      const distances: [Side, number][] = [
+        ['left', Math.abs(p.x - r.x)], ['right', Math.abs(p.x - (r.x + r.w))],
+        ['top', Math.abs(p.y - r.y)], ['bottom', Math.abs(p.y - (r.y + r.h))],
+      ];
+      distances.sort((a, b) => a[1] - b[1]);
+      return distances[0]![0];
+    };
+    const relabel = (routes: ArchEdgeRoute[]) => {
+      const allPts = routes.map((r) => r.points);
+      for (const route of routes) {
+        if (!route.edge.label || route.labelW <= 0) continue;
+        const anchor = clearLabelAnchor(route.points, allPts, route.labelW);
+        route.labelX = anchor.x;
+        route.labelY = anchor.y - 6;
+      }
+      decollideLabels(routes);
+    };
+    for (let ri = 0; ri < edgeRoutes.length; ri++) {
+      const route = edgeRoutes[ri]!;
+      if (route.points.length !== 4) continue;
+      const s = route.points[0]!, d = route.points[3]!;
+      const jog = direction === 'LR' ? d.y - s.y : d.x - s.x;
+      if (Math.abs(jog) < 0.5 || Math.abs(jog) > 24) continue;
+      for (const which of ['dst', 'src'] as const) {
+        const nodeId = which === 'dst' ? route.edge.to : route.edge.from;
+        const rect = nodeRects.get(nodeId);
+        if (!rect) continue;
+        const endpoint = which === 'dst' ? d : s;
+        const side = endpointSide(rect, endpoint);
+        const target = direction === 'LR'
+          ? (which === 'dst' ? s.y : d.y)
+          : (which === 'dst' ? s.x : d.x);
+        const zone = legalPortZone(nodeMap.get(nodeId)?.kind ?? 'node', rect, side);
+        if (!zone || target < zone.lo - 0.01 || target > zone.hi + 0.01) continue;
+        const portOccupied = edgeRoutes.some((other, oi) => {
+          if (oi === ri || other.points.length < 2) return false;
+          const checks: Pt[] = [];
+          if (other.edge.from === nodeId) checks.push(other.points[0]!);
+          if (other.edge.to === nodeId) checks.push(other.points[other.points.length - 1]!);
+          return checks.some((p) => endpointSide(rect, p) === side
+            && Math.abs((direction === 'LR' ? p.y : p.x) - target) < PORT_PITCH - 0.01);
+        });
+        if (portOccupied) continue;
+        const candidateRoutes = edgeRoutes.map((r, i) => {
+          if (i !== ri) return makeRoute(r.edge, r.points.map((p) => ({ ...p })));
+          const pts = r.points.map((p) => ({ ...p }));
+          if (which === 'dst') {
+            if (direction === 'LR') { pts[2]!.y = target; pts[3]!.y = target; }
+            else { pts[2]!.x = target; pts[3]!.x = target; }
+          } else if (direction === 'LR') { pts[0]!.y = target; pts[1]!.y = target; }
+          else { pts[0]!.x = target; pts[1]!.x = target; }
+          return makeRoute(r.edge, collapseRoute(pts));
+        });
+        relabel(candidateRoutes);
+        const score = geometryScore(candidateRoutes);
+        if (compareRoutedScore(score, bestScore) < 0) {
+          edgeRoutes = candidateRoutes;
+          bestScore = score;
+          break;
+        }
+      }
+    }
+  }
+
+  // Keep a full visual corridor between root-zone borders and uncontained
+  // nodes. Router-driven zone growth can otherwise consume the original item
+  // gap and leave an arrowhead visually pinched against the zone boundary.
+  // This is a generic post-routing separation constraint; moving a node also
+  // translates the endpoint and its adjacent orthogonal approach segment.
+  const ROOT_EXTERNAL_GAP = 40;
+  const rootBoxes = zones
+    .filter((z) => !z.parentId)
+    .map((z) => zoneBoxes.get(z.id))
+    .filter((z): z is ArchZoneBox => !!z);
+  let externalMoved = false;
+  const belongsToRoot = (nodeId: string, rootId: string): boolean => {
+    let zoneId = nodeMap.get(nodeId)?.zoneId;
+    while (zoneId) {
+      if (zoneId === rootId) return true;
+      zoneId = zoneMap.get(zoneId)?.parentId;
+    }
+    return false;
+  };
+  for (const n of nodes.filter((node) => !node.zoneId)) {
+    const rect = nodeRects.get(n.id);
+    if (!rect) continue;
+    let delta = 0;
+    for (const zone of rootBoxes) {
+      const crossOverlap = direction === 'LR'
+        ? rect.y < zone.y + zone.h && zone.y < rect.y + rect.h
+        : rect.x < zone.x + zone.w && zone.x < rect.x + rect.w;
+      if (!crossOverlap) continue;
+      const rootId = zone.id;
+      const wantsAfter = edges.some((e) => e.to === n.id && belongsToRoot(e.from, rootId));
+      const wantsBefore = edges.some((e) => e.from === n.id && belongsToRoot(e.to, rootId));
+      if (direction === 'LR') {
+        if (rect.x >= zone.x + zone.w) delta = Math.max(delta, zone.x + zone.w + ROOT_EXTERNAL_GAP - rect.x);
+        else if (rect.x + rect.w <= zone.x) delta = Math.min(delta, zone.x - ROOT_EXTERNAL_GAP - (rect.x + rect.w));
+        else if (wantsAfter && !wantsBefore) delta = Math.max(delta, zone.x + zone.w + ROOT_EXTERNAL_GAP - rect.x);
+        else if (wantsBefore && !wantsAfter) delta = Math.min(delta, zone.x - ROOT_EXTERNAL_GAP - (rect.x + rect.w));
+      } else {
+        if (rect.y >= zone.y + zone.h) delta = Math.max(delta, zone.y + zone.h + ROOT_EXTERNAL_GAP - rect.y);
+        else if (rect.y + rect.h <= zone.y) delta = Math.min(delta, zone.y - ROOT_EXTERNAL_GAP - (rect.y + rect.h));
+        else if (wantsAfter && !wantsBefore) delta = Math.max(delta, zone.y + zone.h + ROOT_EXTERNAL_GAP - rect.y);
+        else if (wantsBefore && !wantsAfter) delta = Math.min(delta, zone.y - ROOT_EXTERNAL_GAP - (rect.y + rect.h));
+      }
+    }
+    if (Math.abs(delta) < 0.5) continue;
+    if (direction === 'LR') rect.x += delta; else rect.y += delta;
+    for (const route of edgeRoutes) {
+      if (route.points.length < 2) continue;
+      if (route.edge.from === n.id) {
+        if (direction === 'LR') route.points[0]!.x += delta;
+        else route.points[0]!.y += delta;
+        route.points = collapseRoute(route.points);
+      }
+      if (route.edge.to === n.id) {
+        const last = route.points.length - 1;
+        if (direction === 'LR') route.points[last]!.x += delta;
+        else route.points[last]!.y += delta;
+        route.points = collapseRoute(route.points);
+      }
+    }
+    externalMoved = true;
+  }
+  if (externalMoved) {
+    const allPts = edgeRoutes.map((r) => r.points);
+    for (const route of edgeRoutes) {
+      if (!route.edge.label || route.labelW <= 0) continue;
+      const anchor = clearLabelAnchor(route.points, allPts, route.labelW);
+      route.labelX = anchor.x;
+      route.labelY = anchor.y - 6;
+    }
+    decollideLabels(edgeRoutes);
+  }
 
   // 6. Canvas trim (H5.3). Compute the true content bounding box over nodes,
   // zones, edge routes and edge labels, then shift everything to a fixed margin
@@ -346,7 +720,7 @@ export function layoutArchitecture(model: ArchitectureModel): ArchitectureLayout
   const height = contentH + titleH + MARGIN * 2;
   const titleY = title ? titleH - 4 : undefined;
 
-  return {
+  const output = {
     width,
     height,
     titleY,
@@ -356,7 +730,75 @@ export function layoutArchitecture(model: ArchitectureModel): ArchitectureLayout
     edgeRoutes,
     usedLayers,
     metrics: rootResult.metrics,
-  };
+  } as ArchitectureLayout;
+  output.routedScore = scoreRoutedLayout(output);
+  return output;
+}
+
+export interface RoutedScore {
+  nodeHits: number;
+  overlaps: number;
+  crossings: number;
+  bends: number;
+  length: number;
+  area: number;
+}
+
+function compareRoutedScore(a: RoutedScore, b: RoutedScore): number {
+  return a.nodeHits - b.nodeHits
+    || a.overlaps - b.overlaps
+    || a.crossings - b.crossings
+    || a.bends - b.bends
+    || a.length - b.length
+    || a.area - b.area;
+}
+
+/** Score the actual emitted orthogonal polylines. Incident endpoints are not
+ * crossings; positive-length collinear sharing is an overlap and ranks above
+ * a point crossing. Segments passing through unrelated node interiors are the
+ * highest-cost defect. */
+function scoreRoutedLayout(layout: ArchitectureLayout): RoutedScore {
+  interface Seg { edge: number; a: Pt; b: Pt; vert: boolean; }
+  const segs: Seg[] = [];
+  let bends = 0, length = 0, nodeHits = 0;
+  layout.edgeRoutes.forEach((route, edge) => {
+    bends += Math.max(0, route.points.length - 2);
+    for (let i = 0; i < route.points.length - 1; i++) {
+      const a = route.points[i]!, b = route.points[i + 1]!;
+      length += Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
+      segs.push({ edge, a, b, vert: Math.abs(a.x - b.x) < 0.25 });
+      for (const r of layout.nodeRects.values()) {
+        if (r.id === route.edge.from || r.id === route.edge.to) continue;
+        const loX = Math.min(a.x, b.x), hiX = Math.max(a.x, b.x);
+        const loY = Math.min(a.y, b.y), hiY = Math.max(a.y, b.y);
+        if (hiX > r.x + 0.5 && loX < r.x + r.w - 0.5
+          && hiY > r.y + 0.5 && loY < r.y + r.h - 0.5) nodeHits++;
+      }
+    }
+  });
+  let crossings = 0, overlaps = 0;
+  for (let i = 0; i < segs.length; i++) {
+    for (let j = i + 1; j < segs.length; j++) {
+      const a = segs[i]!, b = segs[j]!;
+      if (a.edge === b.edge) continue;
+      if (a.vert === b.vert) {
+        const sameTrack = a.vert ? Math.abs(a.a.x - b.a.x) < 0.25 : Math.abs(a.a.y - b.a.y) < 0.25;
+        if (!sameTrack) continue;
+        const a0 = a.vert ? Math.min(a.a.y, a.b.y) : Math.min(a.a.x, a.b.x);
+        const a1 = a.vert ? Math.max(a.a.y, a.b.y) : Math.max(a.a.x, a.b.x);
+        const b0 = b.vert ? Math.min(b.a.y, b.b.y) : Math.min(b.a.x, b.b.x);
+        const b1 = b.vert ? Math.max(b.a.y, b.b.y) : Math.max(b.a.x, b.b.x);
+        if (Math.min(a1, b1) - Math.max(a0, b0) > 0.5) overlaps++;
+        continue;
+      }
+      const v = a.vert ? a : b, h = a.vert ? b : a;
+      const vx = v.a.x, hy = h.a.y;
+      const insideV = hy > Math.min(v.a.y, v.b.y) + 0.5 && hy < Math.max(v.a.y, v.b.y) - 0.5;
+      const insideH = vx > Math.min(h.a.x, h.b.x) + 0.5 && vx < Math.max(h.a.x, h.b.x) - 0.5;
+      if (insideV && insideH) crossings++;
+    }
+  }
+  return { nodeHits, overlaps, crossings, bends, length: Math.round(length), area: layout.width * layout.height };
 }
 
 function getThemeLayers(themeName?: string): Record<string, LayerStyle> {
@@ -461,6 +903,7 @@ function routeArchEdges(
   zoneBoxes: Map<string, ArchZoneBox>,
   nodeMap: Map<string, ArchNode>,
   direction: 'TB' | 'LR',
+  optimize: boolean,
 ): ArchEdgeRoute[] {
   const kindOf = (id: string): ArchNode['kind'] => nodeMap.get(id)?.kind ?? 'node';
   const plan = planEdges(
@@ -469,6 +912,7 @@ function routeArchEdges(
     [...zoneBoxes.values()],
     {
       direction,
+      optimize,
       portZone: (id, side) => legalPortZone(kindOf(id), nodeRects.get(id)!, side),
       portPoint: (id, side, pos) => archPortPoint(nodeRects.get(id)!, kindOf(id), side, pos),
     },

@@ -153,6 +153,21 @@ Orders -> Redis: cache`);
   });
 });
 
+describe('architecture layout — tidy straight-line preference', () => {
+  test('aligns movable external endpoints when a direct route is clear', () => {
+    const source = readFileSync(join(examplesDir, 'arch-payments.dsl'), 'utf8');
+    const model = arch(source);
+    const layout = layoutArchitecture(model);
+    const route = (from: string, to: string) => layout.edgeRoutes.find(
+      (r) => r.edge.from === from && r.edge.to === to,
+    );
+
+    expect(route('Customer', 'Web')?.points).toHaveLength(2);
+    expect(route('Orders', 'DB')?.points).toHaveLength(2);
+    expect(route('Pay', 'Stripe')?.points).toHaveLength(2);
+  });
+});
+
 describe('architecture render — smoke + traceability + legend', () => {
   test('renders valid SVG with data-davinci-type and traceability', () => {
     const svg = renderDiagram(parseDiagram(require('fs').readFileSync('../examples/arch-payments.dsl', 'utf-8')));
@@ -324,13 +339,15 @@ describe('H5 — compaction, balance, shape-true containment', () => {
     return { model, layout: layoutArchitecture(model) };
   };
 
-  test('OTT: content bbox height >= 80% of canvas height', () => {
+  test('OTT: content bbox height >= 78% of canvas height', () => {
     const { layout } = load(join(reproDir, 'ott-streaming.dsl'));
     let minY = Infinity, maxY = -Infinity;
     for (const r of layout.nodeRects.values()) { minY = Math.min(minY, r.y); maxY = Math.max(maxY, r.y + r.h); }
     for (const z of layout.zoneBoxes.values()) { minY = Math.min(minY, z.y); maxY = Math.max(maxY, z.y + z.h); }
     const ratio = (maxY - minY) / layout.height;
-    expect(ratio).toBeGreaterThanOrEqual(0.8);
+    // A dedicated perimeter corridor intentionally reserves a narrow strip
+    // outside the zones for the CDN -> Viewer feedback edge.
+    expect(ratio).toBeGreaterThanOrEqual(0.78);
   });
 
   test('OTT: shape-true bboxes stay inside their zone (Session fully inside)', () => {

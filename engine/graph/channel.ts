@@ -69,6 +69,8 @@ export interface ZoneRect { id: string; x: number; y: number; w: number; h: numb
 
 export interface PlanCtx {
   direction: 'TB' | 'LR';
+  /** Expensive crossing minimization used by tidy architecture layouts. */
+  optimize?: boolean;
   /** Legal port zone (range along the side) or null when the side is illegal. */
   portZone?(id: string, side: Side): { lo: number; hi: number } | null;
   /** Exact outline point for a port on `side` at position `pos` along it. */
@@ -380,8 +382,12 @@ export function planEdges(
   };
 
   const carrierEst = (c: Carrier): number => {
-    if (c.outer === 'lo') return c.hi - 40;
-    if (c.outer === 'hi') return c.lo + 40;
+    // Keep perimeter routes outside the content without creating a large dead
+    // band around the diagram. Tidy keeps the perimeter close; fast retains
+    // the historical offset for stable output.
+    const outerOffset = ctx.optimize ? 16 : 40;
+    if (c.outer === 'lo') return c.hi - outerOffset;
+    if (c.outer === 'hi') return c.lo + outerOffset;
     if (c.winLo <= c.winHi) return (c.winLo + c.winHi) / 2;
     // Degenerate window (gap not yet grown by V3.1) — geometric center.
     return (c.lo + c.hi) / 2;
@@ -412,7 +418,19 @@ export function planEdges(
       const sb = bandOf.get(p.src.id)!, db = bandOf.get(p.dst.id)!;
       const sr = rowOf.get(p.src.id)!, dr = rowOf.get(p.dst.id)!;
       let sSide: Side, dSide: Side;
-      if (sb < db) { sSide = FWD; dSide = BWD; }
+      // Prefer the visible flow-axis relationship over merged band identity.
+      // Nested containers can make two clearly left-to-right (or top-to-bottom)
+      // nodes overlap the same global band even though their facing sides have
+      // a useful gap. Classifying that pair as a row transition sends a normal
+      // forward edge through a highway + two channels (four bends). Facing
+      // ports need only a straight run or one Z carrier (at most two bends).
+      const sMid = (mLo(p.src) + mHi(p.src)) / 2;
+      const dMid = (mLo(p.dst) + mHi(p.dst)) / 2;
+      const forwardGap = mLo(p.dst) - mHi(p.src);
+      const backwardGap = mLo(p.src) - mHi(p.dst);
+      if (forwardGap >= 0 || dMid > sMid + JETTY) { sSide = FWD; dSide = BWD; }
+      else if (backwardGap >= 0 || sMid > dMid + JETTY) { sSide = BWD; dSide = FWD; }
+      else if (sb < db) { sSide = FWD; dSide = BWD; }
       else if (sb > db) { sSide = BWD; dSide = FWD; }
       else if (dr === sr + 1) { sSide = CHIS; dSide = CLOS; }
       else if (sr === dr + 1) { sSide = CLOS; dSide = CHIS; }
@@ -462,10 +480,17 @@ export function planEdges(
       const dRef = bridgeAxis === 'cross'
         ? (cLo(p.dst) + cHi(p.dst)) / 2 : (mLo(p.dst) + mHi(p.dst)) / 2;
       let best = -1, bestCost = Infinity;
+      // Long feedback edges should use the perimeter. An interior highway for
+      // a canvas-spanning return edge cuts through every landing in its span.
+      const longFeedback = !!ctx.optimize
+        && p.s.side === BWD && p.d.side === FWD
+        && Math.abs(sb - db) >= 3;
       for (const c of carriers) {
         if (c.axis !== bridgeAxis) continue;
+        if (longFeedback && c.outer === null) continue;
         const t = carrierEst(c);
-        const cost = Math.abs(t - sRef) + Math.abs(t - dRef) + (c.outer ? OUTER_PENALTY : 0);
+        const cost = Math.abs(t - sRef) + Math.abs(t - dRef)
+          + (c.outer && !longFeedback ? OUTER_PENALTY : 0);
         if (cost < bestCost - 0.5) { bestCost = cost; best = c.index; }
       }
       p.chain = best >= 0 ? [sc, best, dc] : [sc, dc];
@@ -697,6 +722,9 @@ export function planEdges(
   };
 
   const carrierDebug: CarrierDebug[] = [];
+  interface AssignedTrack { members: Member[]; pos: number; }
+  interface CarrierAssignment { carrier: number; tracks: AssignedTrack[]; }
+  const carrierAssignments: CarrierAssignment[] = [];
 
   const assignCarrier = (c: Carrier, ms: Member[]) => {
     if (ms.length === 0) return;
@@ -745,6 +773,10 @@ export function planEdges(
     for (let i = 0; i < n; i++) {
       for (const m of tracks[i]!.members) trackPos.set(`${m.ei}:${c.index}`, positions[i]!);
     }
+    carrierAssignments.push({
+      carrier: c.index,
+      tracks: tracks.map((t, i) => ({ members: t.members, pos: positions[i]! })),
+    });
     if (typeof globalThis !== "undefined" && (globalThis as Record<string, unknown>).CH_DEBUG) {
       for (let i = 0; i < n; i++) {
         const t = tracks[i]!;
@@ -895,9 +927,27 @@ export function planEdges(
   //    without violating committed alignments, the 16px node-spacing minimum
   //    or zone padding, shift it and commit both nodes.
   const committed = new Set<PlacedNode>();
+  const degree = new Map<string, number>();
+  for (const p of plans) {
+    degree.set(p.src.id, (degree.get(p.src.id) ?? 0) + 1);
+    degree.set(p.dst.id, (degree.get(p.dst.id) ?? 0) + 1);
+  }
+
+  const isContained = (node: PlacedNode): boolean => zones.some((z) =>
+    mLo(node) >= mLo(z) - 0.01 && mHi(node) <= mHi(z) + 0.01
+    && cLo(node) >= cLo(z) - 0.01 && cHi(node) <= cHi(z) + 0.01);
+
+  const straightShiftLimit = (node: PlacedNode): number =>
+    ctx.optimize && degree.get(node.id) === 1 && !isContained(node) ? 160 : 24;
 
   const tryShiftNode = (node: PlacedNode, d: number): boolean => {
-    if (committed.has(node) || Math.abs(d) > 24.01) return false;
+    // Fast mode keeps the historical cosmetic nudge. Tidy may make a larger
+    // cross-axis move when the complete collision/zone check below proves it
+    // legal. This is especially useful for uncontained leaf nodes (people and
+    // external systems), which otherwise sit on a row chosen independently of
+    // their sole neighbour and turn an avoidable direct edge into a Z route.
+    const maxShift = straightShiftLimit(node);
+    if (committed.has(node) || Math.abs(d) > maxShift + 0.01) return false;
     const newLo = cLo(node) + d, newHi = cHi(node) + d;
     for (const o of nodes) {
       if (o === node) continue;
@@ -931,7 +981,7 @@ export function planEdges(
       const S = portPt(p, 'src'), D = portPt(p, 'dst');
       const d = ptCross(S) - ptCross(D);
       if (Math.abs(d) < 0.25) { committed.add(p.src); committed.add(p.dst); continue; }
-      if (Math.abs(d) > 24) continue;
+      if (Math.abs(d) > Math.max(straightShiftLimit(p.src), straightShiftLimit(p.dst))) continue;
       const sb = bandOf.get(p.src.id)!, db = bandOf.get(p.dst.id)!;
       if (Math.abs(sb - db) > 1 && !laneFree(ptMain(S), ptMain(D), ptCross(S), [p.src, p.dst])) continue;
       if (tryShiftNode(p.dst, d) || tryShiftNode(p.src, -d)) {
@@ -978,7 +1028,12 @@ export function planEdges(
         if (laneOk(c.axis === 'main' ? ptCross(S) : ptMain(S))) { p.straight = true; markLocked(p); }
         continue;
       }
-      if (Math.abs(jog) <= SNAP_TOL) {
+      // Tidy may spend more of the node side's legal port range to remove a
+      // complete Z route. This is coordinate alignment, not a node move: the
+      // group slide is accepted only when every port remains inside the
+      // shape-specific port zone and a long straight lane stays unobstructed.
+      const snapLimit = ctx.optimize ? 24 : SNAP_TOL;
+      if (Math.abs(jog) <= snapLimit) {
         const target = c.axis === 'main' ? ptCross(S) : ptMain(S);
         if (laneOk(target) && (trySlideGroup(p.d.group!, -jog) || trySlideGroup(p.s.group!, jog))) {
           p.straight = true;
@@ -1052,8 +1107,9 @@ export function planEdges(
   for (const [ci, ms] of byCarrier(buildMembers('main'))) assignCarrier(carriers[ci]!, ms);
 
   // ── Emission ───────────────────────────────────────────────────────────────
-  const routes: PlannedRoute[] = [];
-  for (const p of plans) {
+  const emitRoutes = (): PlannedRoute[] => {
+    const routes: PlannedRoute[] = [];
+    for (const p of plans) {
     const S = portPt(p, 'src'), D = portPt(p, 'dst');
     let pts: Pt[];
     if (p.straight) {
@@ -1080,7 +1136,201 @@ export function planEdges(
         ? [S, mkPt(t0, ptCross(S)), mkPt(t0, t1), mkPt(t2, t1), mkPt(t2, ptCross(D)), D]
         : [S, mkPt(ptMain(S), t0), mkPt(t1, t0), mkPt(t1, t2), mkPt(ptMain(D), t2), D];
     }
-    routes.push({ edge: p.edge, index: p.ei, points: collapseRoute(pts) });
+      routes.push({ edge: p.edge, index: p.ei, points: collapseRoute(pts) });
+    }
+    return routes;
+  };
+
+  let routes = emitRoutes();
+
+  interface ConflictScore { nodeHits: number; overlaps: number; crossings: number; bends: number; length: number; }
+  const conflictScore = (candidateRoutes: PlannedRoute[]): ConflictScore => {
+    interface Seg { edge: number; vert: boolean; track: number; lo: number; hi: number; }
+    const segs: Seg[] = [];
+    let bends = 0, length = 0;
+    for (const r of candidateRoutes) {
+      bends += Math.max(0, r.points.length - 2);
+      for (let i = 0; i < r.points.length - 1; i++) {
+        const a = r.points[i]!, b = r.points[i + 1]!;
+        length += Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
+        const vert = Math.abs(a.x - b.x) < 0.25;
+        segs.push({
+          edge: r.index, vert, track: vert ? a.x : a.y,
+          lo: vert ? Math.min(a.y, b.y) : Math.min(a.x, b.x),
+          hi: vert ? Math.max(a.y, b.y) : Math.max(a.x, b.x),
+        });
+      }
+    }
+    let nodeHits = 0, overlaps = 0, crossings = 0;
+    for (const r of candidateRoutes) {
+      for (let i = 0; i < r.points.length - 1; i++) {
+        const a = r.points[i]!, b = r.points[i + 1]!;
+        const loX = Math.min(a.x, b.x), hiX = Math.max(a.x, b.x);
+        const loY = Math.min(a.y, b.y), hiY = Math.max(a.y, b.y);
+        for (const n of nodes) {
+          if (n.id === r.edge.from || n.id === r.edge.to) continue;
+          if (hiX > n.x + 0.5 && loX < n.x + n.w - 0.5
+            && hiY > n.y + 0.5 && loY < n.y + n.h - 0.5) nodeHits++;
+        }
+      }
+    }
+    for (let i = 0; i < segs.length; i++) {
+      for (let j = i + 1; j < segs.length; j++) {
+        const a = segs[i]!, b = segs[j]!;
+        if (a.edge === b.edge) continue;
+        if (a.vert === b.vert) {
+          if (Math.abs(a.track - b.track) < 0.25
+            && Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo) > 0.5) overlaps++;
+        } else {
+          const v = a.vert ? a : b, h = a.vert ? b : a;
+          if (h.track > v.lo + 0.5 && h.track < v.hi - 0.5
+            && v.track > h.lo + 0.5 && v.track < h.hi - 0.5) crossings++;
+        }
+      }
+    }
+    return { nodeHits, overlaps, crossings, bends, length };
+  };
+  const betterConflict = (a: ConflictScore, b: ConflictScore): boolean =>
+    a.nodeHits < b.nodeHits
+    || (a.nodeHits === b.nodeHits && (a.overlaps < b.overlaps
+      || (a.overlaps === b.overlaps && (a.crossings < b.crossings
+        || (a.crossings === b.crossings && (a.bends < b.bends
+          || (a.bends === b.bends && a.length < b.length)))))));
+
+  if (ctx.optimize) {
+    let best = conflictScore(routes);
+    // Exhaustive pair swaps within each carrier use the final routed geometry,
+    // fixing track inversions that local interval/order heuristics cannot see.
+    for (let pass = 0; pass < 6; pass++) {
+      let improved = false;
+      for (const assignment of carrierAssignments) {
+        const tracks = assignment.tracks;
+        for (let i = 0; i < tracks.length - 1; i++) {
+          for (let j = i + 1; j < tracks.length; j++) {
+            const a = tracks[i]!, b = tracks[j]!;
+            const aFits = a.members.every((m) => b.pos >= m.winLo - 0.01 && b.pos <= m.winHi + 0.01);
+            const bFits = b.members.every((m) => a.pos >= m.winLo - 0.01 && a.pos <= m.winHi + 0.01);
+            if (!aFits || !bFits) continue;
+            const ap = a.pos; a.pos = b.pos; b.pos = ap;
+            for (const m of a.members) trackPos.set(`${m.ei}:${assignment.carrier}`, a.pos);
+            for (const m of b.members) trackPos.set(`${m.ei}:${assignment.carrier}`, b.pos);
+            const candidateRoutes = emitRoutes();
+            const score = conflictScore(candidateRoutes);
+            if (betterConflict(score, best)) {
+              routes = candidateRoutes; best = score; improved = true;
+            } else {
+              const undo = a.pos; a.pos = b.pos; b.pos = undo;
+              for (const m of a.members) trackPos.set(`${m.ei}:${assignment.carrier}`, a.pos);
+              for (const m of b.members) trackPos.set(`${m.ei}:${assignment.carrier}`, b.pos);
+            }
+          }
+        }
+      }
+      if (!improved) break;
+    }
+
+    const planByEdge = new Map(plans.map((p) => [p.ei, p]));
+    for (let pass = 0; pass < 6; pass++) {
+      let improved = false;
+      for (const g of groups.values()) {
+        if (g.members.length < 2) continue;
+        for (let i = 0; i < g.members.length - 1; i++) {
+          for (let j = i + 1; j < g.members.length; j++) {
+            const a = g.members[i]!, b = g.members[j]!;
+            const pa = planByEdge.get(a.ei)!, pb = planByEdge.get(b.ei)!;
+            const ea = a.which === 'src' ? pa.s : pa.d;
+            const eb = b.which === 'src' ? pb.s : pb.d;
+            // Straight routes used to freeze their complete port group, hiding
+            // globally useful permutations. Temporarily unsnap only the two
+            // affected routes; collapseRoute makes either route straight again
+            // when the swapped geometry is actually aligned.
+            const paStraight = pa.straight, pbStraight = pb.straight;
+            pa.straight = false;
+            pb.straight = false;
+            const ao = ea.offset; ea.offset = eb.offset; eb.offset = ao;
+            const candidateRoutes = emitRoutes();
+            const score = conflictScore(candidateRoutes);
+            if (betterConflict(score, best)) {
+              routes = candidateRoutes; best = score; improved = true;
+            } else {
+              const undo = ea.offset; ea.offset = eb.offset; eb.offset = undo;
+              pa.straight = paStraight;
+              pb.straight = pbStraight;
+            }
+          }
+        }
+      }
+      if (!improved) break;
+    }
+
+    // Pair descent cannot cross a local optimum that requires two or more
+    // coordinated moves. Exhaustively enumerate every complete permutation
+    // for tractable carrier and port groups. Seven members means 7! = 5,040
+    // exact final-geometry evaluations; larger groups retain pair descent.
+    let permutationBudget = Number.MAX_SAFE_INTEGER;
+    const eachPermutation = (n: number, visit: (order: number[]) => void) => {
+      const order: number[] = [], used = Array<boolean>(n).fill(false);
+      const walk = () => {
+        if (permutationBudget <= 0) return;
+        if (order.length === n) { permutationBudget--; visit(order); return; }
+        for (let i = 0; i < n; i++) {
+          if (used[i]) continue;
+          used[i] = true; order.push(i); walk(); order.pop(); used[i] = false;
+          if (permutationBudget <= 0) return;
+        }
+      };
+      walk();
+    };
+
+    for (const assignment of carrierAssignments) {
+      const tracks = assignment.tracks;
+      if (tracks.length < 3 || tracks.length > 7) continue;
+      const positions = tracks.map((t) => t.pos);
+      let groupBest = best, bestOrder: number[] | undefined, bestRoutes: PlannedRoute[] | undefined;
+      eachPermutation(tracks.length, (order) => {
+        const legal = tracks.every((t, i) => t.members.every((m) =>
+          positions[order[i]!]! >= m.winLo - 0.01 && positions[order[i]!]! <= m.winHi + 0.01));
+        if (!legal) return;
+        tracks.forEach((t, i) => {
+          t.pos = positions[order[i]!]!;
+          for (const m of t.members) trackPos.set(`${m.ei}:${assignment.carrier}`, t.pos);
+        });
+        const candidate = emitRoutes(), score = conflictScore(candidate);
+        if (betterConflict(score, groupBest)) {
+          groupBest = score; bestOrder = [...order]; bestRoutes = candidate;
+        }
+      });
+      const chosen = bestOrder;
+      tracks.forEach((t, i) => {
+        t.pos = chosen ? positions[chosen[i]!]! : positions[i]!;
+        for (const m of t.members) trackPos.set(`${m.ei}:${assignment.carrier}`, t.pos);
+      });
+      if (chosen) { best = groupBest; routes = bestRoutes!; }
+    }
+
+    for (const g of groups.values()) {
+      if (g.members.length < 3 || g.members.length > 7) continue;
+      const endpoints = g.members.map((m) => {
+        const p = planByEdge.get(m.ei)!;
+        return m.which === 'src' ? p.s : p.d;
+      });
+      const offsets = endpoints.map((e) => e.offset);
+      const affected = [...new Set(g.members.map((m) => planByEdge.get(m.ei)!))];
+      const straight = affected.map((p) => p.straight);
+      affected.forEach((p) => { p.straight = false; });
+      let groupBest = best, bestOrder: number[] | undefined, bestRoutes: PlannedRoute[] | undefined;
+      eachPermutation(endpoints.length, (order) => {
+        endpoints.forEach((e, i) => { e.offset = offsets[order[i]!]!; });
+        const candidate = emitRoutes(), score = conflictScore(candidate);
+        if (betterConflict(score, groupBest)) {
+          groupBest = score; bestOrder = [...order]; bestRoutes = candidate;
+        }
+      });
+      const chosen = bestOrder;
+      endpoints.forEach((e, i) => { e.offset = chosen ? offsets[chosen[i]!]! : offsets[i]!; });
+      if (chosen) { best = groupBest; routes = bestRoutes!; }
+      else affected.forEach((p, i) => { p.straight = straight[i]!; });
+    }
   }
 
   return { routes, metrics: computeMetrics(routes), carriers: carrierDebug };

@@ -48,6 +48,66 @@ describe('H2 — cycle breaking uses declaration-order DFS roots', () => {
     expect(zoneX('Edge & Delivery')).toBeLessThan(zoneX('Core Services'));
   });
 
+  test('OTT tidy scores the final routed geometry', () => {
+    const m = parseArchitecture(repro('ott-streaming.dsl').replace(/^diagram architecture\n/, ''));
+    const L = layoutArchitecture(m);
+    expect(Number.isFinite(L.routedScore.crossings)).toBe(true);
+    expect(Number.isFinite(L.routedScore.length)).toBe(true);
+    expect(L.routedScore.nodeHits).toBe(0);
+    expect(L.routedScore.overlaps).toBe(0);
+    // Regression baseline before crossing-aware tracks/ports was 28.
+    expect(L.routedScore.crossings).toBeLessThanOrEqual(13);
+  });
+
+  test('OTT long feedback edge uses a perimeter corridor', () => {
+    const m = parseArchitecture(repro('ott-streaming.dsl').replace(/^diagram architecture\n/, ''));
+    const L = layoutArchitecture(m);
+    const route = L.edgeRoutes.find((r) => r.edge.from === 'CDN' && r.edge.to === 'Viewer');
+    expect(route).toBeDefined();
+    const minZoneY = Math.min(...[...L.zoneBoxes.values()].map((z) => z.y));
+    const maxZoneY = Math.max(...[...L.zoneBoxes.values()].map((z) => z.y + z.h));
+    const hasOuterRun = route!.points.some((p, i) => {
+      const q = route!.points[i + 1];
+      return q && Math.abs(p.y - q.y) < 0.25
+        && Math.abs(p.x - q.x) > L.width * 0.5
+        && (p.y < minZoneY || p.y > maxZoneY);
+    });
+    expect(hasOuterRun).toBe(true);
+  });
+
+  test('OTT aligns Playback -> CDN through scored external-node translation', () => {
+    const m = parseArchitecture(repro('ott-streaming.dsl').replace(/^diagram architecture\n/, ''));
+    const L = layoutArchitecture(m);
+    const route = L.edgeRoutes.find((r) => r.edge.from === 'Playback' && r.edge.to === 'CDN');
+    expect(route).toBeDefined();
+    expect(route!.points).toHaveLength(2);
+  });
+
+  test('OTT preserves existing API Gateway -> Auth straightness', () => {
+    const m = parseArchitecture(repro('ott-streaming.dsl').replace(/^diagram architecture\n/, ''));
+    const L = layoutArchitecture(m);
+    const route = L.edgeRoutes.find((r) => r.edge.from === 'GW' && r.edge.to === 'Auth');
+    expect(route).toBeDefined();
+    expect(route!.points).toHaveLength(2);
+  });
+
+  test('OTT keeps external nodes clear of root-zone boundaries', () => {
+    const m = parseArchitecture(repro('ott-streaming.dsl').replace(/^diagram architecture\n/, ''));
+    const L = layoutArchitecture(m);
+    const cdn = L.nodeRects.get('CDN')!;
+    const coreId = m.zones.find((z) => z.label === 'Core Services')!.id;
+    const core = L.zoneBoxes.get(coreId)!;
+    expect(cdn.x - (core.x + core.w)).toBeGreaterThanOrEqual(40);
+  });
+
+  test('OTT keeps a full flow-axis gap between adjacent root zones', () => {
+    const m = parseArchitecture(repro('ott-streaming.dsl').replace(/^diagram architecture\n/, ''));
+    const L = layoutArchitecture(m);
+    const box = (label: string) => L.zoneBoxes.get(m.zones.find((z) => z.label === label)!.id)!;
+    const edge = box('Edge & Delivery'), core = box('Core Services');
+    expect(core.x - (edge.x + edge.w)).toBeGreaterThanOrEqual(40);
+  });
+
   test('workflow-order back edge is still Wait->Stock', () => {
     const m = parseWorkflow(bench('workflow-order.dsl').replace(/^diagram workflow\n/, ''));
     const items = m.nodes.map((n) => ({ id: n.id, w: 40, h: 20 }));
@@ -82,9 +142,18 @@ describe('H3 — source tightening pulls pure sources toward consumers', () => {
       return NaN;
     };
     // Media Processing (pure source) must sit just left of Core, not at the far
-    // left of the canvas. It shares Edge & Delivery's column after tightening.
+    // left of the canvas. Sharing Edge & Delivery's rank is fine; their final
+    // enclosing rectangles must be packed without overlap after routing.
     expect(zoneX('Media Processing')).toBeLessThan(zoneX('Core Services'));
     expect(zoneX('Media Processing')).toBeLessThanOrEqual(zoneX('Edge & Delivery') + 1);
+    const box = (label: string) => {
+      const zone = m.zones.find((z) => z.label === label)!;
+      return L.zoneBoxes.get(zone.id)!;
+    };
+    const media = box('Media Processing'), edge = box('Edge & Delivery');
+    const overlap = media.x < edge.x + edge.w && edge.x < media.x + media.w
+      && media.y < edge.y + edge.h && edge.y < media.y + media.h;
+    expect(overlap).toBe(false);
   });
 
   test('OTT: total edgeLength is finite and bounded (tightening applied)', () => {
@@ -118,6 +187,30 @@ describe('arrange — tidy tier is the default', () => {
     const fast = crossingsFor(items, edges, 'fast');
     const tidy = crossingsFor(items, edges, 'tidy');
     expect(tidy).toBeLessThanOrEqual(fast);
+  });
+
+  test('tidy is independent of component declaration order', () => {
+    const items = ['A', 'B', 'C', 'D', 'E', 'F'].map((id) => ({ id, w: 40, h: 20 }));
+    const edges = [
+      { from: 'A', to: 'D' }, { from: 'A', to: 'E' },
+      { from: 'B', to: 'E' }, { from: 'B', to: 'F' },
+      { from: 'C', to: 'D' }, { from: 'C', to: 'F' },
+    ];
+    const normal = arrange(items, edges, emptyC, { direction: 'TB', quality: 'tidy' });
+    const reversed = arrange([...items].reverse(), edges, emptyC, { direction: 'TB', quality: 'tidy' });
+    expect(reversed.metrics.crossings).toBe(normal.metrics.crossings);
+    expect(reversed.metrics.bends).toBe(normal.metrics.bends);
+    expect(reversed.metrics.edgeLength).toBe(normal.metrics.edgeLength);
+  });
+
+  test('explicit arrange order remains binding in tidy mode', () => {
+    const items = ['A', 'B', 'X', 'Y'].map((id) => ({ id, w: 40, h: 20 }));
+    const edges = [{ from: 'A', to: 'X' }, { from: 'B', to: 'Y' }];
+    const constraints: ArrangeConstraints = {
+      sameRank: [], before: [], align: [], order: [['Y', 'X']],
+    };
+    const result = arrange(items, edges, constraints, { direction: 'TB', quality: 'tidy' });
+    expect(result.pos.get('Y')!.x).toBeLessThan(result.pos.get('X')!.x);
   });
 });
 

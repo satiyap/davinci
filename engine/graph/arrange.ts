@@ -32,7 +32,10 @@ export interface ArrangeOptions {
   quality: 'fast' | 'tidy';
   rankGap: number;
   nodeGap: number;
+  /** Internal deterministic starting order used by routed multi-start callers. */
+  seed?: ArrangeSeed;
 }
+export type ArrangeSeed = 'declaration' | 'reverse' | 'topology' | 'topology-reverse';
 export interface ArrangeResult {
   pos: Map<string, { x: number; y: number; rank: number }>;
   backEdges: Set<ArrangeEdge>;
@@ -120,6 +123,7 @@ function arrangeCore(
   optsIn: Partial<ArrangeOptions> = {},
   sweeps: number,
   doTranspose: boolean,
+  seed: ArrangeSeed = 'declaration',
 ): ArrangeResult {
   const opts: ArrangeOptions = { ...DEFAULT_OPTS, ...optsIn };
   // For direction LR, internally swap each item's w/h so the TB pipeline
@@ -241,6 +245,24 @@ function arrangeCore(
     }
   }
 
+  // Tidy may start from a declaration-independent topology order. Explicit
+  // `arrange order` groups are re-applied after seeding and remain binding.
+  if (seed !== 'declaration') {
+    const topologyKey = (id: string): string => {
+      const ps = [...(preds.get(id) ?? [])].sort();
+      const ss = [...(succs.get(id) ?? [])].sort();
+      return `${String(ps.length).padStart(4, '0')}:${String(ss.length).padStart(4, '0')}:${ps.join(',')}>${ss.join(',')}:${id}`;
+    };
+    for (let r = 0; r <= maxRank; r++) {
+      if (seed === 'reverse') ranks[r] = [...ranks[r]!].reverse();
+      else {
+        ranks[r] = [...ranks[r]!].sort((a, b) => topologyKey(a).localeCompare(topologyKey(b)));
+        if (seed === 'topology-reverse') ranks[r]!.reverse();
+      }
+      ranks[r] = enforceOrder(ranks[r]!, constraints.order);
+    }
+  }
+
   // 3. Within-rank ordering: alternating down/up barycenter sweeps, each
   // optionally followed by an adjacent-pair transpose pass that swaps when it
   // reduces crossings. The fast tier = 2 sweeps, no transpose; the tidy tier =
@@ -277,20 +299,34 @@ function arrangeCore(
     }
 
     if (doTranspose) {
-      // Adjacent-pair transpose: swap neighboring ids within each rank while it
-      // reduces the total crossing count. Bounded iterations for determinism.
-      for (let iter = 0; iter < 4; iter++) {
+      // Tidy-tier crossing descent. Try every pair, not only adjacent pairs:
+      // accepting adjacent improvements alone gets stuck in common fan-out
+      // layouts where moving one node past two siblings is beneficial but
+      // either individual adjacent swap is neutral. Keep descending until a
+      // complete pass finds no improvement. This is intentionally the costly
+      // quality tier; the fast tier never enters this block.
+      const exhaustive = idList.length <= 80;
+      for (let iter = 0; iter < (exhaustive ? Math.max(4, idList.length) : 4); iter++) {
         let improved = false;
         for (let r = 0; r <= maxRank; r++) {
           const cur = ranks[r]!;
           for (let i = 0; i < cur.length - 1; i++) {
-            const before = countCrossings(ranks, succs, rank);
-            const swapped = [...cur];
-            [swapped[i], swapped[i + 1]] = [swapped[i + 1]!, swapped[i]!];
-            ranks[r] = enforceOrder(swapped, constraints.order);
-            const after = countCrossings(ranks, succs, rank);
-            if (after < before) { improved = true; }
-            else { ranks[r] = enforceOrder(cur, constraints.order); }
+            const end = exhaustive ? cur.length : Math.min(cur.length, i + 2);
+            for (let j = i + 1; j < end; j++) {
+              const before = countCrossings(ranks, succs, rank);
+              const swapped = [...cur];
+              [swapped[i], swapped[j]] = [swapped[j]!, swapped[i]!];
+              ranks[r] = enforceOrder(swapped, constraints.order);
+              const after = countCrossings(ranks, succs, rank);
+              if (after < before) {
+                improved = true;
+                // Continue from the accepted order, so later candidates see
+                // the improvement instead of the stale pre-swap rank.
+                cur.splice(0, cur.length, ...ranks[r]!);
+              } else {
+                ranks[r] = enforceOrder(cur, constraints.order);
+              }
+            }
           }
         }
         if (!improved) break;
@@ -476,38 +512,70 @@ export function arrange(
   const opts: ArrangeOptions = { ...DEFAULT_OPTS, ...optsIn };
   const TIDY_ITEM_CAP = 500; // over this, fall back to fast (DV4004 equivalent)
   if (opts.quality === 'tidy' && items.length <= TIDY_ITEM_CAP) {
-    return arrangeCore(items, edges, constraints, opts, 8, true);
+    // Small/medium diagrams get deterministic multi-start search. Declaration
+    // order is one candidate, never a hidden constraint; topology/reverse
+    // seeds escape local minima. Larger tidy diagrams retain one start to keep
+    // the documented safety cap useful.
+    const seeds: ArrangeSeed[] = opts.seed
+      ? [opts.seed]
+      : items.length <= 80
+        ? ['declaration', 'topology', 'topology-reverse', 'reverse']
+        : ['declaration'];
+    const candidates = seeds.map((seed) => arrangeCore(items, edges, constraints, opts, 8, true, seed));
+    const area = (r: ArrangeResult) => r.metrics.area[0] * r.metrics.area[1];
+    candidates.sort((a, b) =>
+      a.metrics.crossings - b.metrics.crossings
+      || a.metrics.bends - b.metrics.bends
+      || a.metrics.edgeLength - b.metrics.edgeLength
+      || area(a) - area(b));
+    return candidates[0]!;
   }
-  return arrangeCore(items, edges, constraints, opts, 2, false);
+  return arrangeCore(items, edges, constraints, opts, 2, false, 'declaration');
 }
 
-/** Count crossings per adjacent rank pair (O(k²), fine at diagram scale). */
+/**
+ * Count layered edge crossings, including edges that skip ranks.
+ *
+ * The old scorer only considered edges whose endpoints occupied adjacent
+ * ranks. That made long architecture edges invisible to `tidy`, even though
+ * their routed segments cross several intermediate bands. Here each edge is
+ * treated as a straight monotone segment in rank/order space. Two edges cross
+ * when their relative order reverses anywhere in their shared rank interval.
+ * Shared endpoints are excluded: a fan-in/fan-out at a node is not a crossing.
+ * O(E²), deliberately acceptable for the <=500-node tidy tier.
+ */
 function countCrossings(
   ranks: string[][],
   succs: Map<string, string[]>,
   rank: Map<string, number>,
 ): number {
-  let total = 0;
-  for (let r = 0; r < ranks.length - 1; r++) {
-    const upper = ranks[r] ?? [];
-    const lower = ranks[r + 1] ?? [];
-    const lowerPos = new Map(lower.map((id, i) => [id, i]));
-    // edges from upper to lower
-    const edgesAB: [number, number][] = [];
-    for (let i = 0; i < upper.length; i++) {
-      for (const s of succs.get(upper[i]!) ?? []) {
-        if ((rank.get(s) ?? 0) === r + 1) {
-          const j = lowerPos.get(s);
-          if (j !== undefined) edgesAB.push([i, j]);
-        }
-      }
+  const order = new Map<string, number>();
+  for (const ids of ranks) {
+    const scale = Math.max(1, ids.length - 1);
+    ids.forEach((id, i) => order.set(id, i / scale));
+  }
+  interface LayerEdge { from: string; to: string; r0: number; r1: number; p0: number; p1: number; }
+  const edges: LayerEdge[] = [];
+  for (const [from, tos] of succs) {
+    for (const to of tos) {
+      const rf = rank.get(from), rt = rank.get(to);
+      const pf = order.get(from), pt = order.get(to);
+      if (rf === undefined || rt === undefined || pf === undefined || pt === undefined || rf === rt) continue;
+      if (rf < rt) edges.push({ from, to, r0: rf, r1: rt, p0: pf, p1: pt });
+      else edges.push({ from: to, to: from, r0: rt, r1: rf, p0: pt, p1: pf });
     }
-    for (let a = 0; a < edgesAB.length; a++) {
-      for (let b = a + 1; b < edgesAB.length; b++) {
-        const [i1, j1] = edgesAB[a]!;
-        const [i2, j2] = edgesAB[b]!;
-        if ((i1 < i2 && j1 > j2) || (i1 > i2 && j1 < j2)) total++;
-      }
+  }
+  const at = (e: LayerEdge, r: number) => e.p0 + (e.p1 - e.p0) * ((r - e.r0) / (e.r1 - e.r0));
+  let total = 0;
+  for (let i = 0; i < edges.length; i++) {
+    for (let j = i + 1; j < edges.length; j++) {
+      const a = edges[i]!, b = edges[j]!;
+      if (a.from === b.from || a.from === b.to || a.to === b.from || a.to === b.to) continue;
+      const lo = Math.max(a.r0, b.r0), hi = Math.min(a.r1, b.r1);
+      if (hi <= lo) continue;
+      const d0 = at(a, lo) - at(b, lo);
+      const d1 = at(a, hi) - at(b, hi);
+      if (d0 * d1 < -1e-9) total++;
     }
   }
   return total;
