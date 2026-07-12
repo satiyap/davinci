@@ -550,14 +550,24 @@ export function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSee
       };
       for (const route of edgeRoutes) {
         if (route.points.length < 2) continue;
+        const farCenterTarget = (own: Pt, farId: string) => {
+          // Centering target: place this node so the straight lane meets the
+          // far component at its side center (lone attachments look anchored).
+          const farRect = nodeRects.get(farId);
+          if (!farRect) return;
+          addTarget((direction === 'LR' ? rect.y : rect.x)
+            + (direction === 'LR' ? farRect.y + farRect.h / 2 - own.y : farRect.x + farRect.w / 2 - own.x));
+        };
         if (route.edge.from === n.id) {
           const own = route.points[0]!, far = route.points[route.points.length - 1]!;
           addTarget((direction === 'LR' ? rect.y : rect.x)
             + (direction === 'LR' ? far.y - own.y : far.x - own.x));
+          farCenterTarget(own, route.edge.to);
         } else if (route.edge.to === n.id) {
           const own = route.points[route.points.length - 1]!, far = route.points[0]!;
           addTarget((direction === 'LR' ? rect.y : rect.x)
             + (direction === 'LR' ? far.y - own.y : far.x - own.x));
+          farCenterTarget(own, route.edge.from);
         }
       }
       // Clearance targets (V6.1): when this node's port lane hugs a zone that
@@ -585,24 +595,58 @@ export function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSee
       // remaining targets still get a shot (a nearer target may fix a small
       // defect while a farther one — e.g. full zone clearance — fixes more).
       let cur = original;
+      const isFreeFloating = (o: ArchNodeRect): boolean =>
+        (degree.get(o.id) ?? 0) === 0
+        && ![...zoneBoxes.values()].some((z) => o.x >= z.x - 0.01 && o.x + o.w <= z.x + z.w + 0.01
+          && o.y >= z.y - 0.01 && o.y + o.h <= z.y + z.h + 0.01);
       for (const target of [...targets].sort((a, b) => Math.abs(a - original) - Math.abs(b - original))) {
         const delta = target - cur;
         if (Math.abs(delta) < 0.5 || Math.abs(target - original) > 96) continue;
-        const next = { ...rect, ...(direction === 'LR' ? { y: target } : { x: target }) };
-        const hitsNode = [...nodeRects.values()].some((o) => o.id !== n.id
-          && next.x < o.x + o.w + 8 && o.x < next.x + next.w + 8
-          && next.y < o.y + o.h + 8 && o.y < next.y + next.h + 8);
-        if (hitsNode) continue;
-        const entersZone = [...zoneBoxes.values()].some((z) => {
-          const before = rect.x < z.x + z.w && z.x < rect.x + rect.w
-            && rect.y < z.y + z.h && z.y < rect.y + rect.h;
-          const after = next.x < z.x + z.w && z.x < next.x + next.w
-            && next.y < z.y + z.h && z.y < next.y + next.h;
-          return after && !before;
+        // Plan the move together with any free-floating neighbours (no edges,
+        // outside every zone) it would crowd — a stacked orphan rides along by
+        // the same delta instead of blocking e.g. a lone-arrow centering.
+        // Anything with edges or zone membership is a hard blocker.
+        const planned = new Map<string, number>([[n.id, target]]);
+        const rectAt = (o: ArchNodeRect, v: number) =>
+          (direction === 'LR' ? { ...o, y: v } : { ...o, x: v });
+        const queue: Array<{ o: ArchNodeRect; v: number }> = [{ o: rect, v: target }];
+        let blocked = false;
+        while (queue.length > 0 && !blocked) {
+          const { o: moved, v } = queue.shift()!;
+          const box = rectAt(moved, v);
+          for (const o of nodeRects.values()) {
+            if (planned.has(o.id)) continue;
+            const crowds = box.x < o.x + o.w + 8 && o.x < box.x + box.w + 8
+              && box.y < o.y + o.h + 8 && o.y < box.y + box.h + 8;
+            if (!crowds) continue;
+            if (planned.size >= 8 || !isFreeFloating(o)) { blocked = true; break; }
+            const ov = (direction === 'LR' ? o.y : o.x) + delta;
+            planned.set(o.id, ov);
+            queue.push({ o, v: ov });
+          }
+        }
+        if (blocked) continue;
+        const entersZone = [...planned.entries()].some(([id, v]) => {
+          const o = nodeRects.get(id)!;
+          const next = rectAt(o, v);
+          return [...zoneBoxes.values()].some((z) => {
+            const before = o.x < z.x + z.w && z.x < o.x + o.w
+              && o.y < z.y + z.h && z.y < o.y + o.h;
+            const after = next.x < z.x + z.w && z.x < next.x + next.w
+              && next.y < z.y + z.h && z.y < next.y + next.h;
+            return after && !before;
+          });
         });
         if (entersZone) continue;
 
-        if (direction === 'LR') rect.y = target; else rect.x = target;
+        const prev = new Map([...planned.keys()].map((id) => {
+          const o = nodeRects.get(id)!;
+          return [id, direction === 'LR' ? o.y : o.x] as const;
+        }));
+        for (const [id, v] of planned) {
+          const o = nodeRects.get(id)!;
+          if (direction === 'LR') o.y = v; else o.x = v;
+        }
         const candidateRoutes = edgeRoutes.map((route) => {
           const pts = route.points.map((p) => ({ ...p }));
           if (route.edge.from === n.id && pts.length >= 2) {
@@ -630,7 +674,10 @@ export function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSee
           cur = target;
           continue;
         }
-        if (direction === 'LR') rect.y = cur; else rect.x = cur;
+        for (const [id, v] of prev) {
+          const o = nodeRects.get(id)!;
+          if (direction === 'LR') o.y = v; else o.x = v;
+        }
       }
     }
 
@@ -691,6 +738,71 @@ export function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSee
           } else if (direction === 'LR') { pts[0]!.y = target; pts[1]!.y = target; }
           else { pts[0]!.x = target; pts[1]!.x = target; }
           return makeRoute(r.edge, collapseRoute(pts));
+        });
+        relabel(candidateRoutes);
+        const score = geometryScore(candidateRoutes);
+        if (compareRoutedScore(score, bestScore) < 0) {
+          edgeRoutes = candidateRoutes;
+          bestScore = score;
+          break;
+        }
+      }
+    }
+
+    // Lone-attachment recentering: slide a whole straight edge so a side's
+    // single arrow meets that side's center. The far endpoint must stay
+    // inside its own legal port band and clear of sibling ports; the change
+    // is kept only when the complete routed score improves (offCenter ranks
+    // above length, so a legal recentering always wins).
+    for (let ri = 0; ri < edgeRoutes.length; ri++) {
+      const route = edgeRoutes[ri]!;
+      if (route.points.length !== 2) continue;
+      const a = route.points[0]!, b = route.points[1]!;
+      const straightAcross = direction === 'LR'
+        ? Math.abs(a.y - b.y) < 0.25 : Math.abs(a.x - b.x) < 0.25;
+      if (!straightAcross) continue;
+      const attachmentsOn = (nodeId: string, rect: ArchNodeRect, side: Side, skip: number): Pt[] => {
+        const pts: Pt[] = [];
+        edgeRoutes.forEach((other, oi) => {
+          if (oi === skip || other.points.length < 2) return;
+          if (other.edge.from === nodeId) pts.push(other.points[0]!);
+          if (other.edge.to === nodeId) pts.push(other.points[other.points.length - 1]!);
+        });
+        return pts.filter((p) => endpointSide(rect, p) === side);
+      };
+      for (const which of ['dst', 'src'] as const) {
+        const nodeId = which === 'dst' ? route.edge.to : route.edge.from;
+        const farId = which === 'dst' ? route.edge.from : route.edge.to;
+        const rect = nodeRects.get(nodeId), farRect = nodeRects.get(farId);
+        if (!rect || !farRect) continue;
+        const own = which === 'dst' ? b : a;
+        const far = which === 'dst' ? a : b;
+        const side = endpointSide(rect, own);
+        if (isVertSide(side) !== (direction === 'LR')) continue;
+        if (attachmentsOn(nodeId, rect, side, ri).length > 0) continue; // not a lone arrow
+        const center = direction === 'LR' ? rect.y + rect.h / 2 : rect.x + rect.w / 2;
+        const dv = center - (direction === 'LR' ? own.y : own.x);
+        if (Math.abs(dv) < 1) continue;
+        // Both endpoints must stay inside their legal port bands; when the far
+        // band cuts the perfect centering short, take as much of it as fits
+        // (a 1-2px residue disappears inside the offCenter tolerance).
+        const farSide = endpointSide(farRect, far);
+        const farZone = legalPortZone(nodeMap.get(farId)?.kind ?? 'node', farRect, farSide);
+        const ownZone = legalPortZone(nodeMap.get(nodeId)?.kind ?? 'node', rect, side);
+        if (!ownZone || !farZone) continue;
+        const ownAt = direction === 'LR' ? own.y : own.x;
+        const farAt = direction === 'LR' ? far.y : far.x;
+        const lo = Math.max(ownZone.lo - ownAt, farZone.lo - farAt);
+        const hi = Math.min(ownZone.hi - ownAt, farZone.hi - farAt);
+        const dv2 = Math.max(lo, Math.min(hi, dv));
+        if (!(dv2 > lo - 0.01 && dv2 < hi + 0.01) || Math.abs(dv2) < 1) continue;
+        const farBlocked = attachmentsOn(farId, farRect, farSide, ri)
+          .some((p) => Math.abs((direction === 'LR' ? p.y : p.x) - (farAt + dv2)) < PORT_PITCH - 0.01);
+        if (farBlocked) continue;
+        const candidateRoutes = edgeRoutes.map((r, i) => {
+          if (i !== ri) return makeRoute(r.edge, r.points.map((p) => ({ ...p })));
+          const pts = r.points.map((p) => (direction === 'LR' ? { x: p.x, y: p.y + dv2 } : { x: p.x + dv2, y: p.y }));
+          return makeRoute(r.edge, pts);
         });
         relabel(candidateRoutes);
         const score = geometryScore(candidateRoutes);
@@ -799,6 +911,9 @@ export interface RoutedScore {
   bends: number;
   /** Segments outside a forbidden zone but closer than ZONE_LANE_GAP to it. */
   zoneMargin: number;
+  /** Node sides carrying exactly one edge whose attachment misses the side
+   *  center — a lone arrow should meet the component in the middle. */
+  offCenter: number;
   length: number;
   area: number;
 }
@@ -810,6 +925,7 @@ function compareRoutedScore(a: RoutedScore, b: RoutedScore): number {
     || a.crossings - b.crossings
     || a.bends - b.bends
     || a.zoneMargin - b.zoneMargin
+    || a.offCenter - b.offCenter
     || a.length - b.length
     || a.area - b.area;
 }
@@ -866,6 +982,40 @@ function scoreRoutedLayout(layout: ArchitectureLayout): RoutedScore {
       }
     }
   });
+  // Single-attachment sides: a node side carrying exactly one edge should be
+  // met at its center. Collect the attachment coordinate per (node, side) and
+  // count lone attachments that miss the side midpoint. Shape-restricted port
+  // bands (person figure, cylinder caps) may sit off the geometric center —
+  // that deviation is constant across candidates, so comparisons still work.
+  let offCenter = 0;
+  {
+    const bySide = new Map<string, { r: ArchNodeRect; vert: boolean; coords: number[] }>();
+    const attach = (nodeId: string, p: Pt) => {
+      const r = layout.nodeRects.get(nodeId);
+      if (!r) return;
+      const dists: [string, number][] = [
+        ['left', Math.abs(p.x - r.x)], ['right', Math.abs(p.x - (r.x + r.w))],
+        ['top', Math.abs(p.y - r.y)], ['bottom', Math.abs(p.y - (r.y + r.h))],
+      ];
+      dists.sort((a, b) => a[1] - b[1]);
+      const side = dists[0]![0];
+      const vert = side === 'left' || side === 'right';
+      const key = `${nodeId}:${side}`;
+      if (!bySide.has(key)) bySide.set(key, { r, vert, coords: [] });
+      bySide.get(key)!.coords.push(vert ? p.y : p.x);
+    };
+    for (const route of layout.edgeRoutes) {
+      if (route.points.length < 2) continue;
+      attach(route.edge.from, route.points[0]!);
+      attach(route.edge.to, route.points[route.points.length - 1]!);
+    }
+    for (const { r, vert, coords } of bySide.values()) {
+      if (coords.length !== 1) continue;
+      const center = vert ? r.y + r.h / 2 : r.x + r.w / 2;
+      if (Math.abs(coords[0]! - center) > 4) offCenter++;
+    }
+  }
+
   let crossings = 0, overlaps = 0;
   for (let i = 0; i < segs.length; i++) {
     for (let j = i + 1; j < segs.length; j++) {
@@ -888,7 +1038,7 @@ function scoreRoutedLayout(layout: ArchitectureLayout): RoutedScore {
       if (insideV && insideH) crossings++;
     }
   }
-  return { nodeHits, zoneHits, overlaps, crossings, bends, zoneMargin, length: Math.round(length), area: layout.width * layout.height };
+  return { nodeHits, zoneHits, overlaps, crossings, bends, zoneMargin, offCenter, length: Math.round(length), area: layout.width * layout.height };
 }
 
 function getThemeLayers(themeName?: string): Record<string, LayerStyle> {

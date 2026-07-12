@@ -1225,10 +1225,28 @@ export function planEdges(
       // complete Z route. This is coordinate alignment, not a node move: the
       // group slide is accepted only when every port remains inside the
       // shape-specific port zone and a long straight lane stays unobstructed.
+      // Slide preference: a lone arrow should stay anchored at its side's
+      // center, so slide the group where the move is invisible first — a
+      // multi-port fan, or a shape whose legal band is off the side center
+      // anyway (person figure, storage fold) — and only then a lone centered
+      // attachment.
+      const slideCost = (g: Group): number => {
+        if (g.members.length > 1) return 0;
+        const zone = portZone(g.node.id, g.side);
+        if (!zone) return 1;
+        return Math.abs((zone.lo + zone.hi) / 2 - sideCenter(g.node, g.side)) > 6 ? 0 : 1;
+      };
       const snapLimit = ctx.optimize ? 24 : SNAP_TOL;
       if (Math.abs(jog) <= snapLimit) {
-        const target = c.axis === 'main' ? ptCross(S) : ptMain(S);
-        if (laneOk(target) && (trySlideGroup(p.d.group!, -jog) || trySlideGroup(p.s.group!, jog))) {
+        // Sliding dst lands the lane at S's coordinate; sliding src at D's.
+        const trySnap = (which: 'src' | 'dst'): boolean => {
+          const at = which === 'dst' ? S : D;
+          if (!laneOk(c.axis === 'main' ? ptCross(at) : ptMain(at))) return false;
+          return which === 'dst' ? trySlideGroup(p.d.group!, -jog) : trySlideGroup(p.s.group!, jog);
+        };
+        const order: Array<'src' | 'dst'> = slideCost(p.s.group!) < slideCost(p.d.group!)
+          ? ['src', 'dst'] : ['dst', 'src'];
+        if (trySnap(order[0]!) || trySnap(order[1]!)) {
           p.straight = true;
           markLocked(p);
           continue;
