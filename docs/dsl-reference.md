@@ -300,15 +300,13 @@ layer data DB, Redis
 A zone may carry a **kind** that applies official group styling (border, dash,
 corner badge, fill tint). AWS kinds: `aws-cloud`, `region`, `az`, `vpc`,
 `subnet-public`, `subnet-private`, `security-group`, `asg`, `account`. Google
-Cloud kinds: `gcp-cloud`, `gcp-project`. Azure kinds: `azure-cloud`,
-`resource-group`. Unknown kinds fall back to a generic zone with a `DV2003`
+Cloud kinds: `gcp-cloud`, `gcp-project`. Unknown kinds fall back to a generic zone with a `DV2003`
 warning.
 
 ```
 zone vpc "Prod VPC"
 zone subnet-public "Public subnet"
 zone gcp-project "my-project"
-zone resource-group "rg-prod"
 ```
 
 A dotted node kind `<pack>.<name>` is an **icon node** — it renders the icon
@@ -325,9 +323,6 @@ engine ships two icon packs pre-registered:
 - **`gcp`** — official Google Cloud product icons (legacy per-service set,
   216 refs, one distinct icon per service). See [`docs/icons-gcp.md`](icons-gcp.md).
   Aliases: `gcp.gke`, `gcp.iam`, `gcp.vertex-ai`, `gcp.gcs`, …
-- **`azure`** — official Azure architecture icons (Public Service Icons V23,
-  22 refs). See [`docs/icons-azure.md`](icons-azure.md). Alias: `azure.cosmos`
-  → `azure.cosmos-db`.
 
 Unknown icon names fall back to a generic node with an `«<pack>.<name>»` tag
 (`DV3001` warning); an unknown pack name gives `DV3002`.

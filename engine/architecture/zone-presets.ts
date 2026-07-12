@@ -95,21 +95,6 @@ export const ZONE_PRESETS: Record<string, ZonePreset> = {
     labelItalic: true,
     rx: 2,
   },
-  // Azure zone kinds (hotfix-09).
-  'azure-cloud': {
-    border: '#0078D4',
-    dash: 'solid',
-    badge: { fill: '#0078D4', glyph: 'az' },
-    labelColor: '#003F88',
-    rx: 2,
-  },
-  'resource-group': {
-    border: '#0078D4',
-    dash: 'dashed',
-    labelColor: '#003F88',
-    labelItalic: true,
-    rx: 2,
-  },
 };
 
 export function getZonePreset(kind?: string): ZonePreset | undefined {

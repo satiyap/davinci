@@ -15,7 +15,7 @@ This builds every pack whose source assets are available and (re)writes:
 - `engine/icons/packs/tech.ts` — tech pack (Simple Icons, CC0-1.0)
 - `tools/icons/contact-sheet.html` — review UI (light + dark, grouped by pack)
 
-The cloud packs (aws/gcp/azure) are generated from official vendor zips fetched
+The cloud packs (aws/gcp) are generated from official vendor zips fetched
 from pinned URLs; the zips are gitignored under `tools/icons/assets/`, only the
 generated `engine/icons/packs/*.ts` are committed.
 
@@ -38,23 +38,20 @@ monochrome `<path>` in a 24×24 viewBox. The pipeline:
    (`#1E293B`) when white falls below 3:1 (Vault, ClickHouse).
 5. Emit `tech.ts` with a source/license header and a per-icon license table.
 
-## Cloud packs (AWS, GCP, Azure — official)
+## Cloud packs (AWS, GCP — official)
 
 All three cloud packs are generated from official vendor zips fetched
-from pinned URLs (AWS Asset Package, Google core+category zips, Azure Public
-Service Icons V23). The zips are gitignored under tools/icons/assets/; only
+from pinned URLs (AWS Asset Package, Google legacy per-service set). The zips are gitignored under tools/icons/assets/; only
 the generated engine/icons/packs/*.ts are committed. To refresh or add icons:
 
 1. Download the official set:
    - AWS — <https://aws.amazon.com/architecture/icons/>
    - GCP — <https://cloud.google.com/icons>
-   - Azure — <https://learn.microsoft.com/en-us/azure/architecture/icons/>
 2. Unzip into `tools/icons/assets/<pack>/` (one `.svg` per icon, named per the
    vendor tree).
 3. Each pack has a normalizer in `build.ts` placing the art on the 4..60
    content box (so all packs align): AWS keeps its colored square (scale 0.7),
-   GCP inlines its class-based fills and strips the `<style>`, Azure keeps its
-   unique-id gradients. Artwork/colors are unmodified except geometric rescale.
+   GCP inlines its class-based fills and strips the `<style>`,  Artwork/colors are unmodified except geometric rescale.
 4. Run `bun run tools/icons/build.ts`; the emitted packs are registered in
    `engine/icons/registry.ts` (`ensureCore`).
 

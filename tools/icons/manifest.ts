@@ -155,7 +155,7 @@ export const AWS_ALIASES: Record<string, string> = {
   mirrored 1:1 (unmodified) by github.com/AwesomeLogos/google-cloud-icons which
   expands Google's official zip. The build auto-discovers every SVG and derives
   the ref from the file name; class-based fills are inlined so icons never
-  collide. Transparent background (colored glyph, no tile), matching aws/azure. */
+  collide. Transparent background (colored glyph, no tile), matching aws. */
 export const GCP_MANIFEST: PackManifest = {
   name: 'gcp',
   title: 'Google Cloud (official, legacy per-service set)',
@@ -185,49 +185,6 @@ export const GCP_ALIASES: Record<string, string> = {
   'vpc': 'virtual-private-cloud',
 };
 
-/** Azure architecture icons (official, Microsoft Learn).
-
-  Microsoft ships one zip of ~700 service icons (18x18, gradient-filled glyphs
-  with unique UUID gradient ids). The curated set below maps each davinci ref
-  to its service icon; gradients are embedded as-is (ids are unique per icon).
-  License: Microsoft icon terms (architecture diagram use). */
-export const AZURE_MANIFEST: PackManifest = {
-  name: 'azure',
-  title: 'Azure (official)',
-  status: 'ready',
-  sourceUrl: 'https://arch-center.azureedge.net/icons/Azure_Public_Service_Icons_V23.zip',
-  sourceVersion: 'Azure_Public_Service_Icons_V23',
-  license: 'vendor-terms',
-  licenseUrl: 'https://learn.microsoft.com/en-us/azure/architecture/icons/',
-  icons: [
-    { ref: 'aks', source: '10023-icon-service-Kubernetes-Services.svg', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'app-service', source: '10035-icon-service-App-Services.svg', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'functions', source: '10029-icon-service-Function-Apps.svg', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'container-apps', source: '02989-icon-service-Container-Apps-Environments.svg', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'vm', source: '10021-icon-service-Virtual-Machine.svg', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'virtual-network', source: '10061-icon-service-Virtual-Networks.svg', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'application-gateway', source: '10076-icon-service-Application-Gateways.svg', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'front-door', source: '10073-icon-service-Front-Door-and-CDN-Profiles.svg', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'load-balancer', source: '10062-icon-service-Load-Balancers.svg', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'api-management', source: '10042-icon-service-API-Management-Services.svg', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'cosmos-db', source: '10121-icon-service-Azure-Cosmos-DB.svg', brand: '#0078D4', license: 'vendor-terms', aliases: ['cosmos'] },
-    { ref: 'sql-database', source: '10130-icon-service-SQL-Database.svg', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'storage-account', source: '10086-icon-service-Storage-Accounts.svg', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'blob-storage', source: '10780-icon-service-Blob-Block.svg', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'service-bus', source: '10836-icon-service-Azure-Service-Bus.svg', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'event-hubs', source: '00039-icon-service-Event-Hubs.svg', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'event-grid', source: '10206-icon-service-Event-Grid-Topics.svg', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'key-vault', source: '10245-icon-service-Key-Vaults.svg', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'entra-id', source: '10231-icon-service-Entra-ID-Protection.svg', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'monitor', source: '00001-icon-service-Monitor.svg', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'cache-for-redis', source: '10137-icon-service-Cache-Redis.svg', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'openai', source: '03438-icon-service-Azure-OpenAI.svg', brand: '#0078D4', license: 'vendor-terms' },
-  ],
-  note: 'Generated from the official Azure Public Service Icons (V23). Each ' +
-    'ref maps to its service icon; gradients keep their unique ids so ' +
-    'multiple Azure icons render correctly in one diagram.',
-};
-
 export const ALL_MANIFESTS: PackManifest[] = [
-  TECH_MANIFEST, AWS_MANIFEST, GCP_MANIFEST, AZURE_MANIFEST,
+  TECH_MANIFEST, AWS_MANIFEST, GCP_MANIFEST,
 ];

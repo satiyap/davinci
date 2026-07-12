@@ -12,7 +12,6 @@
  */
 import { AWS_ICONS } from './packs/aws';
 import { GCP_ICONS } from './packs/gcp';
-import { AZURE_ICONS } from './packs/azure';
 import { TECH_ICONS } from './packs/tech';
 
 export interface IconPack {
@@ -66,7 +65,6 @@ export const ICON_ALIASES: Record<string, string> = {
   'gcp.logging': 'gcp.cloud-logging',
   'gcp.spanner': 'gcp.cloud-spanner',
   'gcp.vpc': 'gcp.virtual-private-cloud',
-  'azure.cosmos': 'azure.cosmos-db',
 };
 
 const packs = new Map<string, IconPack>();
@@ -88,7 +86,6 @@ function ensureCore(): void {
   if (coreRegistered) return;
   registerIconPack({ name: 'aws', icons: AWS_ICONS });
   registerIconPack({ name: 'gcp', icons: GCP_ICONS });
-  registerIconPack({ name: 'azure', icons: AZURE_ICONS });
   registerIconPack({ name: 'tech', icons: TECH_ICONS });
   coreRegistered = true;
 }

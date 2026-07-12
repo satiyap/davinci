@@ -16,7 +16,7 @@
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import {
-  TECH_MANIFEST, AWS_MANIFEST, AWS_ALIASES, GCP_MANIFEST, AZURE_MANIFEST, SI_BASE, ALL_MANIFESTS,
+  TECH_MANIFEST, AWS_MANIFEST, AWS_ALIASES, GCP_MANIFEST, SI_BASE, ALL_MANIFESTS,
   type PackManifest, type IconSpec,
 } from './manifest.ts';
 
@@ -148,7 +148,7 @@ function normalizeAwsServiceIcon(svg: string): string {
   // We want the transparent-background look (glyph only, no square): find the
   // 80x80 background rect's category color, drop the rect, and recolor the
   // white glyph to that color so the mark reads on any canvas and matches the
-  // bare gcp/azure glyphs. The package uses two shapes for the background:
+  // bare gcp glyphs. The package uses two shapes for the background:
   //   A: <g fill="#color"><rect width="80" .../></g>   (fill inherited)
   //   B: <g><rect width="80" ... fill="#color"/></g>   (fill on the rect)
   let squareColor = '#232F3E';
@@ -162,7 +162,7 @@ function normalizeAwsServiceIcon(svg: string): string {
   // recolor the white glyph (any spelling) to the category color
   inner = inner.replace(/fill="(?:#FFFFFF|#FFF|white)"/gi, `fill="${squareColor}"`);
   // Draw on the shared 4..60 content box (translate 4, scale 0.7 → 80*0.7=56)
-  // so AWS tiles align with the tech/gcp/azure packs instead of bleeding 0..64.
+  // so AWS tiles align with the tech/gcp packs instead of bleeding 0..64.
   return `<g transform="translate(4 4) scale(0.7)">${inner}</g>`;
 }
 
@@ -205,29 +205,36 @@ async function buildAwsPack(manifest: PackManifest): Promise<BuiltIcon[]> {
 /** Inline a GCP icon's CSS class fills and strip the <style>/<defs> so that
  *  multiple GCP icons in one SVG document don't collide (.st0..stN are reused
  *  across icons with different colors). Returns the art group only. */
-function normalizeGcpIcon(svg: string): string {
+function normalizeGcpIcon(svg: string, ref: string): string {
   const svgOpen = svg.indexOf('<svg');
   const open = svg.indexOf('>', svgOpen);
   const close = svg.lastIndexOf('</svg>');
   let inner = svg.slice(open + 1, close);
-  // class -> fill map from the <style> block (.stN { fill: <color> })
-  const cls: Record<string, string> = {};
-  const styleMatch = inner.match(/<style[^>]*>([\s\S]*?)<\/style>/i);
-  if (styleMatch) {
-    const re = /\.([A-Za-z0-9_-]+)\s*\{[^}]*?fill:\s*([^;}]+)/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(styleMatch[1]!))) cls[m[1]!] = m[2]!.trim();
-  }
-  inner = inner.replace(/<defs[^>]*>[\s\S]*?<\/defs>/gi, '');
-  inner = inner.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '');
   inner = inner.replace(/<title>[\s\S]*?<\/title>/gi, '');
-  inner = inner.replace(/<g id="bounding_box">[\s\S]*?<\/g>/gi, '');
-  // inline class="stN" -> fill="<color>"
-  inner = inner.replace(/\sclass="([^"]+)"/g, (_whole, names: string) => {
-    const first = names.split(/\s+/)[0]!;
-    const fill = cls[first];
-    return fill ? ' fill="' + fill + '"' : '';
-  });
+  // Many GCP icons use <clipPath>s plus a <style> of shared .cls-N classes
+  // (and comma-separated selectors). Inlining/stripping breaks clipping (full
+  // rects then render as solid black blocks). Instead we KEEP the defs, clips
+  // and style verbatim and namespace every id and class name per icon so
+  // nothing collides when several icons share one SVG document. This preserves
+  // the exact official rendering.
+  const pfx = 'g' + ref.replace(/[^a-z0-9]/gi, '') + '-';
+  // 1. collect ids and prefix their definitions + references.
+  const ids = new Set<string>();
+  for (const m of inner.matchAll(/\bid="([^"]+)"/g)) ids.add(m[1]!);
+  for (const id of ids) {
+    const q = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    inner = inner.replace(new RegExp('id="' + q + '"', 'g'), 'id="' + pfx + id + '"');
+    inner = inner.replace(new RegExp('url\\(#' + q + '\\)', 'g'), 'url(#' + pfx + id + ')');
+    inner = inner.replace(new RegExp('(xlink:href|href)="#' + q + '"', 'g'), '$1="#' + pfx + id + '"');
+  }
+  // xlink is deprecated and davinci's root <svg> doesn't declare the namespace;
+  // rewrite to the SVG2-native href so renderers don't reject an unknown prefix.
+  inner = inner.replace(/\bxlink:href=/g, 'href=');
+  // 2. prefix class selectors inside <style> and class="" attribute tokens.
+  inner = inner.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, (block) =>
+    block.replace(/\.([A-Za-z_][\w-]*)/g, '.' + pfx + '$1'));
+  inner = inner.replace(/\bclass="([^"]+)"/g, (_w, names: string) =>
+    'class="' + names.split(/\s+/).map((n) => pfx + n).join(' ') + '"');
   // Scale the art (viewBox may be 24, 48 or 512) to the 4..60 content box.
   const vb = svg.match(/viewBox="0 0 ([0-9.]+) ([0-9.]+)"/i);
   const w = vb ? parseFloat(vb[1]!) : 512;
@@ -252,36 +259,8 @@ async function buildGcpPack(manifest: PackManifest): Promise<BuiltIcon[]> {
     const svg = await fetchText('file://' + join(assetsDir, rel));
     out.push({
       spec: { ref, source: rel.split(/[\\/]/).pop()!, brand: '#4285F4', license: 'vendor-terms' },
-      inner: normalizeGcpIcon(svg),
+      inner: normalizeGcpIcon(svg, ref),
     });
-  }
-  return out;
-}
-
-// ---- Azure official service icons -----------------------------------------
-
-/** Azure icons are 18x18 gradient-filled glyphs with unique UUID gradient
- *  ids. Embed the inner (defs + paths) as-is, stripping only <title>; scale
- *  18->56 and center on the 4..60 content box. */
-function normalizeAzureIcon(svg: string): string {
-  const svgOpen = svg.indexOf('<svg');
-  const open = svg.indexOf('>', svgOpen);
-  const close = svg.lastIndexOf('</svg>');
-  let inner = svg.slice(open + 1, close);
-  inner = inner.replace(/<title>[\s\S]*?<\/title>/gi, '');
-  return '<g transform="translate(4 4) scale(3.1111)">' + inner + '</g>';
-}
-
-async function buildAzurePack(manifest: PackManifest): Promise<BuiltIcon[]> {
-  const { readdirSync } = await import('node:fs');
-  const assetsDir = await ensureZipAssets('azure', manifest);
-  const all = readdirSync(assetsDir, { recursive: true }) as string[];
-  const out: BuiltIcon[] = [];
-  for (const spec of manifest.icons) {
-    const match = all.find((p) => !p.includes('__MACOSX') && p.endsWith(spec.source));
-    if (!match) throw new Error('Azure icon ' + spec.ref + ': ' + spec.source + ' not found under ' + assetsDir);
-    const svg = await fetchText('file://' + join(assetsDir, match));
-    out.push({ spec, inner: normalizeAzureIcon(svg) });
   }
   return out;
 }
@@ -341,13 +320,11 @@ function contactSheet(
   tech: BuiltIcon[],
   aws: BuiltIcon[],
   gcp: BuiltIcon[],
-  azure: BuiltIcon[],
   pending: { manifest: PackManifest }[],
 ): string {
   const techCells = tech.map((b) => tile(b.inner, `tech.${b.spec.ref}`)).join('');
   const awsCells = aws.map((b) => tile(b.inner, `aws.${b.spec.ref}`)).join('');
   const gcpCells = gcp.map((b) => tile(b.inner, `gcp.${b.spec.ref}`)).join('');
-  const azureCells = azure.map((b) => tile(b.inner, `azure.${b.spec.ref}`)).join('');
   const pendSections = pending.map(({ manifest }) => {
     const cells = manifest.icons
       .map((i) => pendingCell(`${manifest.name}.${i.ref}`)).join('');
@@ -401,7 +378,6 @@ function contactSheet(
   ${section('Tech stack (Simple Icons, CC0-1.0 collection)', 'ready', techCells)}
   ${section('AWS (official Architecture Icons, Q2 2026)', 'ready', awsCells)}
   ${section('Google Cloud (official per-service icons)', 'ready', gcpCells)}
-  ${section('Azure (official Public Service Icons, V23)', 'ready', azureCells)}
   ${pendSections}
 </main>
 <script>
@@ -436,11 +412,6 @@ async function main(): Promise<void> {
   emitPackFile(GCP_MANIFEST, gcp, 'GCP_ICONS', 'gcp.ts');
   console.log('  emitted engine/icons/packs/gcp.ts (' + gcp.length + ' icons)');
 
-  console.log('Building Azure pack (official Public Service Icons, V23)…');
-  const azure = await buildAzurePack(AZURE_MANIFEST);
-  emitPackFile(AZURE_MANIFEST, azure, 'AZURE_ICONS', 'azure.ts');
-  console.log('  emitted engine/icons/packs/azure.ts (' + azure.length + ' icons)');
-
   const pending = ALL_MANIFESTS
     .filter((m) => m.status === 'pending-assets')
     .map((m) => ({ manifest: m }));
@@ -448,7 +419,7 @@ async function main(): Promise<void> {
     console.log(`Skipping ${manifest.name}: ${manifest.note}`);
   }
 
-  const html = contactSheet(tech, aws, gcp, azure, pending);
+  const html = contactSheet(tech, aws, gcp, pending);
   writeFileSync(join(TOOLS_DIR, 'contact-sheet.html'), html);
   console.log('  emitted tools/icons/contact-sheet.html');
 

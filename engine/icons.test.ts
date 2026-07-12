@@ -146,39 +146,24 @@ describe('icons — gcp pack (hotfix-09)', () => {
     for (const ref of REFS) {
       const svg = resolveIcon('gcp.' + ref);
       expect(svg, ref).toBeDefined();
-      // class-based fills are inlined (no <style> block, no class= attribute) so
-      // multiple GCP icons don't collide in one document; no nested <svg>.
-      expect(svg!.toLowerCase()).not.toContain('<style');
-      expect(svg!).not.toContain('class=');
+      // Per-service artwork with a transparent background and no nested <svg>.
+      // Any <style>/clip ids are namespaced per icon (prefixed with the ref) so
+      // multiple GCP icons never collide in one document.
       expect(svg!).not.toContain('<svg');
+      expect(svg!).not.toContain('xlink:');
+    }
+  });
+  test('gcp icons namespace their ids/classes per ref (no cross-icon collisions)', () => {
+    const iot = resolveIcon('gcp.iot-edge')!;
+    // iot-edge uses clipPaths + a <style>; both must be kept and prefixed so the
+    // clipped rects don't render as solid black blocks.
+    if (iot.includes('<style') || iot.includes('clipPath')) {
+      expect(iot).toMatch(/giotedge-/);
     }
   });
   test('gcp aliases + iconpack known', () => {
     expect(resolveIcon('gcp.gcs')).toBe(resolveIcon('gcp.cloud-storage'));
     const m = parseDiagram('diagram architecture\niconpack gcp\ngcp.bigquery "BQ" as BQ');
-    expect(m.diagnostics.some((d) => d.code === 'DV3002')).toBe(false);
-  });
-});
-
-describe('icons — azure pack (hotfix-09)', () => {
-  test('every azure ref resolves to the official service glyph (no nested <svg>)', () => {
-    const REFS = ['aks','app-service','functions','container-apps','vm','virtual-network',
-      'application-gateway','front-door','load-balancer','api-management','cosmos-db',
-      'sql-database','storage-account','blob-storage','service-bus','event-hubs',
-      'event-grid','key-vault','entra-id','monitor','cache-for-redis','openai'];
-    for (const ref of REFS) {
-      const svg = resolveIcon('azure.' + ref);
-      expect(svg, ref).toBeDefined();
-      // Azure service icons are gradient- or solid-filled glyphs; either way a
-      // path carries the artwork and no nested <svg> leaks into the tile.
-      expect(svg!).toContain('<path');
-      expect(svg!).toMatch(/fill="|url\(#/);
-      expect(svg!).not.toContain('<svg');
-    }
-  });
-  test('azure alias + iconpack known', () => {
-    expect(resolveIcon('azure.cosmos')).toBe(resolveIcon('azure.cosmos-db'));
-    const m = parseDiagram('diagram architecture\niconpack azure\nazure.aks "AKS" as A');
     expect(m.diagnostics.some((d) => d.code === 'DV3002')).toBe(false);
   });
 });
@@ -199,13 +184,10 @@ describe('zone presets', () => {
     expect(getZonePreset('vpc')?.badge).toBeDefined();
   });
 
-  test('gcp/azure zone kinds render their provider badge color (hotfix-09)', () => {
+  test('gcp zone kinds render their provider badge color (hotfix-09)', () => {
     const gcp = renderDiagram(parseDiagram('diagram architecture\nzone gcp-cloud "GCP"\nend zone'));
     expect(gcp).toContain('#4285F4');
-    const azure = renderDiagram(parseDiagram('diagram architecture\nzone azure-cloud "Azure"\nend zone'));
-    expect(azure).toContain('#0078D4');
     expect(getZonePreset('gcp-project')?.dash).toBe('dashed');
-    expect(getZonePreset('resource-group')?.badge).toBeUndefined();
   });
 
   test('typed zone renders its preset border color', () => {
