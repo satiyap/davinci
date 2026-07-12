@@ -10,7 +10,7 @@
  * Icons are DATA (generated .ts files), not runtime dependencies — the engine
  * stays zero-dependency.
  */
-import { AWS_CORE_ICONS } from './packs/aws-core';
+import { AWS_ICONS } from './packs/aws';
 import { TECH_ICONS } from './packs/tech';
 
 export interface IconPack {
@@ -57,7 +57,7 @@ export function registerIconPack(pack: IconPack): void {
 /** Ensure the curated core packs are registered (once). */
 function ensureCore(): void {
   if (coreRegistered) return;
-  registerIconPack({ name: 'aws', icons: AWS_CORE_ICONS });
+  registerIconPack({ name: 'aws', icons: AWS_ICONS });
   registerIconPack({ name: 'tech', icons: TECH_ICONS });
   coreRegistered = true;
 }

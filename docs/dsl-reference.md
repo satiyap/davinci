@@ -315,8 +315,8 @@ A dotted node kind `<pack>.<name>` is an **icon node** — it renders the icon
 (56×56) with the label beneath. Declare intent with `iconpack <pack>`. The
 engine ships two icon packs pre-registered:
 
-- **`aws`** — hand-drawn symbolic glyphs (44 services). See
-  [`docs/icons-aws.md`](icons-aws.md).
+- **`aws`** — official AWS Architecture Icons (61 services, generated from
+  the Q1 2025 Asset Package). See [`docs/icons-aws.md`](icons-aws.md).
 - **`tech`** — 21 technology logos generated from Simple Icons (CC0-1.0
   collection). See [`docs/icons-tech.md`](icons-tech.md). Examples: `tech.postgres`,
   `tech.kafka`, `tech.kubernetes` (alias `tech.k8s`), `tech.github-actions`

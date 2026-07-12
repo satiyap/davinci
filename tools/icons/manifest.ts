@@ -95,50 +95,94 @@ export const TECH_MANIFEST: PackManifest = {
 
 export const SI_BASE = SI;
 
-/**
- * AWS Architecture Icons — official vendor artwork (license-gated).
- *
- * Drop the official SVG asset package at `tools/icons/assets/aws/` (the
- * unzipped `Architecture-Service-Icons_*.svg` tree) and run the build; the
- * allowlist maps vendor file basenames → davinci refs. Until then this pack
- * stays on the existing hand-drawn `aws-core` glyphs (engine/icons/packs/
- * aws-core.ts); the two must never ship mixed in the same diagram, so the
- * generated file fully replaces aws-core once official assets are present.
- */
+/** AWS Architecture Icons — official vendor artwork (Q1 2025 asset package).
+ *  Generated from the official AWS Asset Package (license: vendor terms — use
+ *  permitted for architecture diagrams). The build script fetches the pinned zip,
+ *  extracts each Arch_*_64 service icon and embeds it scaled to the 64×64 tile. */
 export const AWS_MANIFEST: PackManifest = {
   name: 'aws',
   title: 'AWS (official)',
-  status: 'pending-assets',
-  sourceUrl: 'https://aws.amazon.com/architecture/icons/',
-  sourceVersion: 'latest',
+  status: 'ready',
+  sourceUrl: 'https://d1.awsstatic.com/webteam/architecture-icons/q1-2025/Asset-Package_02072025.dee42cd0a6eaacc3da1ad9519579357fb546f803.zip',
+  sourceVersion: 'Asset-Package_02072025 (Q1 2025)',
   license: 'vendor-terms',
   licenseUrl: 'https://aws.amazon.com/architecture/icons/',
   icons: [
-    { ref: 'msk', source: '', brand: '#232F3E', license: 'vendor-terms' },
-    { ref: 'mq', source: '', brand: '#232F3E', license: 'vendor-terms' },
-    { ref: 'neptune', source: '', brand: '#232F3E', license: 'vendor-terms' },
-    { ref: 'documentdb', source: '', brand: '#232F3E', license: 'vendor-terms' },
-    { ref: 'timestream', source: '', brand: '#232F3E', license: 'vendor-terms' },
-    { ref: 'emr', source: '', brand: '#232F3E', license: 'vendor-terms' },
-    { ref: 'quicksight', source: '', brand: '#232F3E', license: 'vendor-terms' },
-    { ref: 'cloudformation', source: '', brand: '#232F3E', license: 'vendor-terms' },
-    { ref: 'cloudtrail', source: '', brand: '#232F3E', license: 'vendor-terms' },
-    { ref: 'config', source: '', brand: '#232F3E', license: 'vendor-terms' },
-    { ref: 'systems-manager', source: '', brand: '#232F3E', license: 'vendor-terms' },
-    { ref: 'app-runner', source: '', brand: '#232F3E', license: 'vendor-terms' },
-    { ref: 'elastic-beanstalk', source: '', brand: '#232F3E', license: 'vendor-terms' },
-    { ref: 'transit-gateway', source: '', brand: '#232F3E', license: 'vendor-terms' },
-    { ref: 'nat-gateway', source: '', brand: '#232F3E', license: 'vendor-terms' },
-    { ref: 'direct-connect', source: '', brand: '#232F3E', license: 'vendor-terms' },
-    { ref: 'acm', source: '', brand: '#232F3E', license: 'vendor-terms' },
-    { ref: 'guardduty', source: '', brand: '#232F3E', license: 'vendor-terms' },
-    { ref: 'organizations', source: '', brand: '#232F3E', license: 'vendor-terms' },
-    { ref: 'user', source: '', brand: '#232F3E', license: 'vendor-terms' },
-    { ref: 'users', source: '', brand: '#232F3E', license: 'vendor-terms' },
+    // core 44 (replace the hand-drawn aws-core set)
+    { ref: 'lambda', source: 'Arch_AWS-Lambda_64', brand: '#ED7100', license: 'vendor-terms' },
+    { ref: 's3', source: 'Arch_Amazon-Simple-Storage-Service_64', brand: '#7AA116', license: 'vendor-terms' },
+    { ref: 'ec2', source: 'Arch_Amazon-EC2_64', brand: '#ED7100', license: 'vendor-terms' },
+    { ref: 'ecs', source: 'Arch_Amazon-Elastic-Container-Service_64', brand: '#ED7100', license: 'vendor-terms' },
+    { ref: 'eks', source: 'Arch_Amazon-Elastic-Kubernetes-Service_64', brand: '#ED7100', license: 'vendor-terms' },
+    { ref: 'fargate', source: 'Arch_AWS-Fargate_64', brand: '#ED7100', license: 'vendor-terms' },
+    { ref: 'rds', source: 'Arch_Amazon-RDS_64', brand: '#C925D1', license: 'vendor-terms' },
+    { ref: 'aurora', source: 'Arch_Amazon-Aurora_64', brand: '#C925D1', license: 'vendor-terms' },
+    { ref: 'dynamodb', source: 'Arch_Amazon-DynamoDB_64', brand: '#C925D1', license: 'vendor-terms' },
+    { ref: 'elasticache', source: 'Arch_Amazon-ElastiCache_64', brand: '#C925D1', license: 'vendor-terms' },
+    { ref: 'sqs', source: 'Arch_Amazon-Simple-Queue-Service_64', brand: '#E7157B', license: 'vendor-terms' },
+    { ref: 'sns', source: 'Arch_Amazon-Simple-Notification-Service_64', brand: '#E7157B', license: 'vendor-terms' },
+    { ref: 'eventbridge', source: 'Arch_Amazon-EventBridge_64', brand: '#E7157B', license: 'vendor-terms' },
+    { ref: 'kinesis', source: 'Arch_Amazon-Kinesis_64', brand: '#8C4FFF', license: 'vendor-terms' },
+    { ref: 'api-gateway', source: 'Arch_Amazon-API-Gateway_64', brand: '#8C4FFF', license: 'vendor-terms' },
+    { ref: 'elastic-load-balancing', source: 'Arch_Elastic-Load-Balancing_64', brand: '#8C4FFF', license: 'vendor-terms' },
+    { ref: 'cloudfront', source: 'Arch_Amazon-CloudFront_64', brand: '#8C4FFF', license: 'vendor-terms' },
+    { ref: 'route-53', source: 'Arch_Amazon-Route-53_64', brand: '#8C4FFF', license: 'vendor-terms' },
+    { ref: 'vpc', source: 'Arch_Amazon-Virtual-Private-Cloud_64', brand: '#8C4FFF', license: 'vendor-terms' },
+    { ref: 'iam', source: 'Arch_AWS-Identity-and-Access-Management_64', brand: '#DD344C', license: 'vendor-terms' },
+    { ref: 'cognito', source: 'Arch_Amazon-Cognito_64', brand: '#DD344C', license: 'vendor-terms' },
+    { ref: 'secrets-manager', source: 'Arch_AWS-Secrets-Manager_64', brand: '#DD344C', license: 'vendor-terms' },
+    { ref: 'kms', source: 'Arch_AWS-Key-Management-Service_64', brand: '#DD344C', license: 'vendor-terms' },
+    { ref: 'cloudwatch', source: 'Arch_Amazon-CloudWatch_64', brand: '#E7157B', license: 'vendor-terms' },
+    { ref: 'x-ray', source: 'Arch_AWS-X-Ray_64', brand: '#E7157B', license: 'vendor-terms' },
+    { ref: 'step-functions', source: 'Arch_AWS-Step-Functions_64', brand: '#E7157B', license: 'vendor-terms' },
+    { ref: 'glue', source: 'Arch_AWS-Glue_64', brand: '#8C4FFF', license: 'vendor-terms' },
+    { ref: 'athena', source: 'Arch_Amazon-Athena_64', brand: '#8C4FFF', license: 'vendor-terms' },
+    { ref: 'redshift', source: 'Arch_Amazon-Redshift_64', brand: '#8C4FFF', license: 'vendor-terms' },
+    { ref: 'opensearch', source: 'Arch_Amazon-OpenSearch-Service_64', brand: '#C925D1', license: 'vendor-terms' },
+    { ref: 'sagemaker', source: 'Arch_Amazon-SageMaker_64', brand: '#8C4FFF', license: 'vendor-terms' },
+    { ref: 'bedrock', source: 'Arch_Amazon-Bedrock_64', brand: '#8C4FFF', license: 'vendor-terms' },
+    { ref: 'ecr', source: 'Arch_Amazon-Elastic-Container-Registry_64', brand: '#ED7100', license: 'vendor-terms' },
+    { ref: 'codebuild', source: 'Arch_AWS-CodeBuild_64', brand: '#ED7100', license: 'vendor-terms' },
+    { ref: 'codepipeline', source: 'Arch_AWS-CodePipeline_64', brand: '#ED7100', license: 'vendor-terms' },
+    { ref: 'amplify', source: 'Arch_AWS-Amplify_64', brand: '#ED7100', license: 'vendor-terms' },
+    { ref: 'appsync', source: 'Arch_AWS-AppSync_64', brand: '#8C4FFF', license: 'vendor-terms' },
+    { ref: 'ses', source: 'Arch_Amazon-Simple-Email-Service_64', brand: '#E7157B', license: 'vendor-terms' },
+    { ref: 'batch', source: 'Arch_AWS-Batch_64', brand: '#ED7100', license: 'vendor-terms' },
+    { ref: 'efs', source: 'Arch_Amazon-EFS_64', brand: '#7AA116', license: 'vendor-terms' },
+    { ref: 'fsx', source: 'Arch_Amazon-FSx_64', brand: '#7AA116', license: 'vendor-terms' },
+    { ref: 'backup', source: 'Arch_AWS-Backup_64', brand: '#7AA116', license: 'vendor-terms' },
+    { ref: 'waf', source: 'Arch_AWS-WAF_64', brand: '#DD344C', license: 'vendor-terms' },
+    { ref: 'shield', source: 'Arch_AWS-Shield_64', brand: '#DD344C', license: 'vendor-terms' },
+    // 17 of the 21 new additions (msk/nat-gateway/user/users have no Arch_*_64
+    // service icon in this release — they stay pending in the contact sheet).
+    { ref: 'mq', source: 'Arch_Amazon-MQ_64', brand: '#E7157B', license: 'vendor-terms' },
+    { ref: 'neptune', source: 'Arch_Amazon-Neptune_64', brand: '#C925D1', license: 'vendor-terms' },
+    { ref: 'documentdb', source: 'Arch_Amazon-DocumentDB_64', brand: '#C925D1', license: 'vendor-terms' },
+    { ref: 'timestream', source: 'Arch_Amazon-Timestream_64', brand: '#C925D1', license: 'vendor-terms' },
+    { ref: 'emr', source: 'Arch_Amazon-EMR_64', brand: '#8C4FFF', license: 'vendor-terms' },
+    { ref: 'quicksight', source: 'Arch_Amazon-QuickSight_64', brand: '#8C4FFF', license: 'vendor-terms' },
+    { ref: 'cloudformation', source: 'Arch_AWS-CloudFormation_64', brand: '#E7157B', license: 'vendor-terms' },
+    { ref: 'cloudtrail', source: 'Arch_AWS-CloudTrail_64', brand: '#E7157B', license: 'vendor-terms' },
+    { ref: 'config', source: 'Arch_AWS-Config_64', brand: '#E7157B', license: 'vendor-terms' },
+    { ref: 'systems-manager', source: 'Arch_AWS-Systems-Manager_64', brand: '#E7157B', license: 'vendor-terms' },
+    { ref: 'app-runner', source: 'Arch_AWS-App-Runner_64', brand: '#ED7100', license: 'vendor-terms' },
+    { ref: 'elastic-beanstalk', source: 'Arch_AWS-Elastic-Beanstalk_64', brand: '#ED7100', license: 'vendor-terms' },
+    { ref: 'transit-gateway', source: 'Arch_AWS-Transit-Gateway_64', brand: '#8C4FFF', license: 'vendor-terms' },
+    { ref: 'direct-connect', source: 'Arch_AWS-Direct-Connect_64', brand: '#8C4FFF', license: 'vendor-terms' },
+    { ref: 'acm', source: 'Arch_AWS-Certificate-Manager_64', brand: '#DD344C', license: 'vendor-terms' },
+    { ref: 'guardduty', source: 'Arch_Amazon-GuardDuty_64', brand: '#DD344C', license: 'vendor-terms' },
+    { ref: 'organizations', source: 'Arch_AWS-Organizations_64', brand: '#E7157B', license: 'vendor-terms' },
   ],
-  note: 'Pending the official AWS Architecture Icons asset package. The ' +
-    'engine keeps shipping aws-core.ts until official assets are supplied.',
+  note: 'Generated from the official AWS Architecture Icons Asset Package ' +
+    '(Q1 2025). The Arch_*_64 service icons are embedded scaled to the 64×64 ' +
+    'tile (colored square + white glyph, official artwork). msk, nat-gateway, ' +
+    'user and users have no Arch_*_64 service icon in this release and stay ' +
+    'pending.',
 };
+
+/** Official AWS service icons still missing a clean Arch_*_64 entry in the
+ *  pinned release — shown as placeholders in the contact sheet. */
+export const AWS_PENDING = ['msk', 'nat-gateway', 'user', 'users'];
 
 /** Google Cloud icons — official vendor artwork (license-gated). */
 export const GCP_MANIFEST: PackManifest = {

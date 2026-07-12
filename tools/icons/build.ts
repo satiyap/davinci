@@ -16,7 +16,7 @@
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import {
-  TECH_MANIFEST, SI_BASE, ALL_MANIFESTS,
+  TECH_MANIFEST, AWS_MANIFEST, AWS_PENDING, SI_BASE, ALL_MANIFESTS,
   type PackManifest, type IconSpec,
 } from './manifest.ts';
 
@@ -95,7 +95,73 @@ async function buildTechPack(manifest: PackManifest): Promise<BuiltIcon[]> {
   return out;
 }
 
-function emitPackFile(manifest: PackManifest, built: BuiltIcon[]): void {
+// ---- AWS official service icons ------------------------------------------
+
+/** Ensure the official AWS asset package is unzipped under
+ *  tools/icons/assets/aws/. The 13MB zip is fetched from the pinned URL the
+ *  first time (gitignored — only the generated pack is committed). */
+async function ensureAwsAssets(manifest: PackManifest): Promise<string> {
+  const assetsDir = join(TOOLS_DIR, 'assets', 'aws');
+  const marker = join(assetsDir, manifest.sourceVersion.replace(/[^A-Za-z0-9]/g, '_'));
+  if (existsSync(marker)) return assetsDir;
+  mkdirSync(assetsDir, { recursive: true });
+  const zipPath = join(assetsDir, 'asset-package.zip');
+  if (!existsSync(zipPath)) {
+    process.stdout.write(`  downloading AWS asset package from ${manifest.sourceUrl}\n`);
+    const res = await fetch(manifest.sourceUrl);
+    if (!res.ok) throw new Error(`HTTP ${res.status} for ${manifest.sourceUrl}`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    writeFileSync(zipPath, buf);
+  }
+  // Shell out to the system unzipper (build-time tool, available on macOS/Linux).
+  const { exitCode } = Bun.spawnSync({
+    cmd: ['unzip', '-qo', zipPath], cwd: assetsDir, stdout: 'ignore', stderr: 'inherit',
+  });
+  if (exitCode !== 0) throw new Error('unzip failed; is the `unzip` CLI available?');
+  writeFileSync(marker, manifest.sourceVersion);
+  return assetsDir;
+}
+
+/** Normalize an official AWS Arch_*_64 service icon (80×80, colored square +
+ *  white glyph) onto davinci's 64×64 tile: strip <title>/ids, scale 80→64. */
+function normalizeAwsServiceIcon(svg: string): string {
+  // Inner content between the root svg tag and its close (skip XML decl).
+  const svgOpen = svg.indexOf('<svg');
+  const open = svg.indexOf('>', svgOpen);
+  const close = svg.lastIndexOf('</svg>');
+  let inner = svg.slice(open + 1, close);
+  // Strip <title>…</title> and id="…" (avoid document-wide id collisions when
+  // several icons render in one SVG document).
+  inner = inner.replace(/<title>[\s\S]*?<\/title>/gi, '');
+  inner = inner.replace(/\sid="[^"]*"/g, '');
+  // The official icon is drawn in an 80×80 coordinate space; the renderer
+  // places inner SVG on viewBox 0 0 64 64, so scale 80→64 (=0.8) keeps the
+  // full-bleed colored square and the white glyph centred as AWS draws it.
+  return `<g transform="scale(0.8)">${inner}</g>`;
+}
+
+async function buildAwsPack(manifest: PackManifest): Promise<BuiltIcon[]> {
+  const { readdirSync } = await import('node:fs');
+  const assetsDir = await ensureAwsAssets(manifest);
+  const all = readdirSync(assetsDir, { recursive: true }) as string[];
+  const out: BuiltIcon[] = [];
+  for (const spec of manifest.icons) {
+    const matches = all
+      .filter((p) => !p.includes('__MACOSX') && p.endsWith(`${spec.source}.svg`) && p.includes('/64/'));
+    if (matches.length === 0) {
+      throw new Error(`AWS icon ${spec.ref}: ${spec.source}.svg (64) not found under ${assetsDir}`);
+    }
+    const path = join(assetsDir, matches[0]!);
+    const svg = await fetchText(`file://${path}`);
+    const inner = normalizeAwsServiceIcon(svg);
+    out.push({ spec, inner });
+  }
+  return out;
+}
+
+function emitPackFile(
+  manifest: PackManifest, built: BuiltIcon[], exportName: string, file: string,
+): void {
   const entries = built.map(({ spec, inner }) =>
     `  ${JSON.stringify(spec.ref)}: ${JSON.stringify(inner)},`,
   ).join('\n');
@@ -115,15 +181,14 @@ function emitPackFile(manifest: PackManifest, built: BuiltIcon[]): void {
  * Per-icon licenses that differ from the collection license:
 ${nonCc0 || ' *   (all icons inherit the collection license)'}
  *
- * Each value is inner SVG for a 64×64 viewBox (no outer <svg> tag), themed
- * onto a davinci rounded-square tile. DO NOT EDIT BY HAND — re-run the
- * pipeline: \`bun run tools/icons/build.ts\`.
+ * Each value is inner SVG for a 64×64 viewBox (no outer <svg> tag). DO NOT
+ * EDIT BY HAND — re-run the pipeline: \`bun run tools/icons/build.ts\`.
  */
-export const TECH_ICONS: Record<string, string> = {
+export const ${exportName}: Record<string, string> = {
 ${entries}
 };
 `;
-  writeFileSync(join(PACKS_DIR, 'tech.ts'), header);
+  writeFileSync(join(PACKS_DIR, file), header);
 }
 
 // ---- contact sheet --------------------------------------------------------
@@ -147,17 +212,17 @@ function section(title: string, className: string, cells: string): string {
 
 function contactSheet(
   tech: BuiltIcon[],
+  aws: BuiltIcon[],
   pending: { manifest: PackManifest }[],
 ): string {
   const techCells = tech.map((b) => tile(b.inner, `tech.${b.spec.ref}`)).join('');
+  const awsCells = aws.map((b) => tile(b.inner, `aws.${b.spec.ref}`)).join('');
+  const awsPendingCells = AWS_PENDING
+    .map((ref) => pendingCell(`aws.${ref}`)).join('');
   const pendSections = pending.map(({ manifest }) => {
     const cells = manifest.icons
       .map((i) => pendingCell(`${manifest.name}.${i.ref}`)).join('');
-    return section(
-      `${manifest.title} — pending official assets`,
-      'pending',
-      cells,
-    );
+    return section(`${manifest.title} — pending official assets`, 'pending', cells);
   }).join('\n');
 
   return `<!doctype html>
@@ -205,6 +270,8 @@ function contactSheet(
 <main>
   <div class="controls"><button id="theme">switch to dark</button></div>
   ${section('Tech stack (Simple Icons, CC0-1.0 collection)', 'ready', techCells)}
+  ${section('AWS (official Architecture Icons, Q1 2025)', 'ready', awsCells)}
+  ${section('AWS — pending (no Arch_*_64 in this release)', 'pending', awsPendingCells)}
   ${pendSections}
 </main>
 <script>
@@ -226,8 +293,13 @@ async function main(): Promise<void> {
 
   console.log('Building tech pack (Simple Icons 16.26.0)…');
   const tech = await buildTechPack(TECH_MANIFEST);
-  emitPackFile(TECH_MANIFEST, tech);
-  console.log(`  emitted engine/icons/packs/tech.ts (${tech.length} icons)`);
+  emitPackFile(TECH_MANIFEST, tech, 'TECH_ICONS', 'tech.ts');
+  console.log('  emitted engine/icons/packs/tech.ts (' + tech.length + ' icons)');
+
+  console.log('Building AWS pack (official Architecture Icons, Q1 2025)…');
+  const aws = await buildAwsPack(AWS_MANIFEST);
+  emitPackFile(AWS_MANIFEST, aws, 'AWS_ICONS', 'aws.ts');
+  console.log('  emitted engine/icons/packs/aws.ts (' + aws.length + ' icons)');
 
   const pending = ALL_MANIFESTS
     .filter((m) => m.status === 'pending-assets')
@@ -236,13 +308,14 @@ async function main(): Promise<void> {
     console.log(`Skipping ${manifest.name}: ${manifest.note}`);
   }
 
-  const html = contactSheet(tech, pending);
+  const html = contactSheet(tech, aws, pending);
   writeFileSync(join(TOOLS_DIR, 'contact-sheet.html'), html);
-  console.log(`  emitted tools/icons/contact-sheet.html`);
+  console.log('  emitted tools/icons/contact-sheet.html');
 
   // Summary + bundle note for the PR description.
-  const totalBytes = tech.reduce((n, b) => n + b.inner.length, 0);
-  console.log(`\nDone. tech pack: ${tech.length} icons, ~${totalBytes} bytes of SVG.`);
+  const techBytes = tech.reduce((n, b) => n + b.inner.length, 0);
+  const awsBytes = aws.reduce((n, b) => n + b.inner.length, 0);
+  console.log('\\nDone. tech: ' + tech.length + ' icons (~' + techBytes + ' bytes), aws: ' + aws.length + ' icons (~' + awsBytes + ' bytes).');
   if (pending.length) {
     console.log('Pending (official assets not supplied): '
       + pending.map((p) => p.manifest.name).join(', '));

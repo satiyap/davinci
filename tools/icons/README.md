@@ -40,7 +40,7 @@ monochrome `<path>` in a 24×24 viewBox. The pipeline:
 
 ## Cloud packs (pending official assets)
 
-`aws`, `gcp`, `azure` require the official vendor icon packages, which are
+`gcp` and `azure` require the official vendor icon packages, which are
 license-gated binary zips that cannot be vendored here. To generate one:
 
 1. Download the official set:
@@ -59,9 +59,9 @@ license-gated binary zips that cannot be vendored here. To generate one:
 5. Register the emitted pack in `engine/icons/registry.ts` (`ensureCore`) and add
    aliases.
 
-Until then the engine keeps shipping `engine/icons/packs/aws-core.ts` (the
-hand-drawn glyphs). A diagram must never mix `aws-core` with official `aws`
-icons, so the generated `aws` pack fully replaces `aws-core` once emitted.
+The pack fully replaces the former hand-drawn `aws-core` glyphs (that file
+was removed); a diagram must never mix the two styles. msk, nat-gateway, user and users have no Arch_*_64 service icon in
+the pinned release and stay pending (see `AWS_PENDING` in manifest.ts).
 
 ## Contact sheet
 

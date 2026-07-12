@@ -66,19 +66,23 @@ describe('icons — parser integration', () => {
     expect(m.diagnostics.some((d) => d.code === 'DV3002')).toBe(true);
   });
 
-  test('aws-core icon renders in SVG', () => {
+  test('aws official icon renders in SVG', () => {
     const svg = renderDiagram(parseDiagram('diagram architecture\naws.lambda "Fn" as F'));
     expect(svg).toContain('data-davinci-type="architecture"');
     expect(svg).toContain('viewBox="0 0 64 64"');
   });
 
-  test('aws-core uses symbolic vector glyphs, not abbreviation placeholders', () => {
+  test('aws icons are the official Architecture Icons (colored square + white glyph)', () => {
     const rds = resolveIcon('aws.rds')!;
-    const ec2 = resolveIcon('aws.ec2')!;
-    expect(rds).toContain('<ellipse');
-    expect(ec2).toContain('<path');
-    expect(rds).not.toContain('>RDS<');
-    expect(ec2).not.toContain('>EC2<');
+    const sns = resolveIcon('aws.sns')!;
+    // official Arch_*_64: full-bleed colored rect + a white glyph path, and no
+    // nested svg tag leaks into the inner-SVG tile.
+    expect(rds).toContain('<rect');
+    expect(rds).toContain('fill="#FFFFFF"');
+    expect(rds).not.toContain('<svg');
+    expect(sns).toContain('<rect');
+    expect(sns).toContain('fill="#FFFFFF"');
+    expect(sns).not.toContain('<svg');
   });
 });
 
