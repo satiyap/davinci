@@ -831,6 +831,15 @@ const DB_CAP_H = 8;   // cylinder cap height (database, cache)
 const QUEUE_CAP_W = 10; // horizontal cylinder cap width (queue)
 const GATEWAY_OFF = 14; // hexagon point inset
 const STORAGE_FOLD = 12; // storage folded-corner size
+const ICON_GLYPH = 56;   // icon node glyph box (must match svg.ts paint)
+
+/** The 56×56 icon glyph box, top-centered in the node rect (matches svg.ts).
+ *  Icon nodes size their rect to hold the label beneath the glyph, so ports
+ *  must attach to the glyph — not the wider/taller label rect — to sit right
+ *  against the drawn icon. */
+function iconGlyphBox(r: { x: number; y: number; w: number; h: number }): { x: number; y: number; w: number; h: number } {
+  return { x: r.x + (r.w - ICON_GLYPH) / 2, y: r.y, w: ICON_GLYPH, h: ICON_GLYPH };
+}
 
 /**
  * Legal port zone for a node kind + side (P1). Returns the [lo, hi] range (on
@@ -842,11 +851,21 @@ function legalPortZone(
   kind: ArchNode['kind'],
   r: { x: number; y: number; w: number; h: number },
   side: Side,
+  hasIcon = false,
 ): { lo: number; hi: number } | null {
   const vert = isVertSide(side);
   const len = vert ? r.h : r.w;
   const origin = vert ? r.y : r.x;
   const K = CORNER_KEEPOUT;
+
+  // Icon node: constrain the port band to the glyph box so arrows land against
+  // the icon rather than out beside a wide label or below it.
+  if (hasIcon) {
+    const g = iconGlyphBox(r);
+    return vert
+      ? { lo: g.y + K, hi: g.y + g.h - K }   // left/right: glyph vertical span
+      : { lo: g.x + K, hi: g.x + g.w - K };  // top/bottom: glyph horizontal span
+  }
 
   // Helper: full side inset by K at both ends.
   const full = () => ({ lo: origin + K, hi: origin + len - K });
@@ -925,6 +944,7 @@ function routeArchEdges(
   optimize: boolean,
 ): ArchEdgeRoute[] {
   const kindOf = (id: string): ArchNode['kind'] => nodeMap.get(id)?.kind ?? 'node';
+  const hasIconOf = (id: string): boolean => !!nodeMap.get(id)?.icon;
   const plan = planEdges(
     [...nodeRects.values()],
     edges.filter((e) => nodeRects.has(e.from) && nodeRects.has(e.to) && e.from !== e.to),
@@ -932,8 +952,8 @@ function routeArchEdges(
     {
       direction,
       optimize,
-      portZone: (id, side) => legalPortZone(kindOf(id), nodeRects.get(id)!, side),
-      portPoint: (id, side, pos) => archPortPoint(nodeRects.get(id)!, kindOf(id), side, pos),
+      portZone: (id, side) => legalPortZone(kindOf(id), nodeRects.get(id)!, side, hasIconOf(id)),
+      portPoint: (id, side, pos) => archPortPoint(nodeRects.get(id)!, kindOf(id), side, pos, hasIconOf(id)),
     },
   );
   const routes = plan.routes.map((r) => makeRoute(r.edge as ArchEdge, r.points));
@@ -958,9 +978,19 @@ function routeArchEdges(
 /** A port point on the drawn outline (P1) at `pos` along the side, clamped
  *  into the node's legal port zone. The gateway hexagon's left/right ports
  *  land on the sloped edges around the vertex (shape-true). */
-function archPortPoint(r: ArchNodeRect, kind: ArchNode['kind'], side: Side, pos: number): Pt {
-  const zone = legalPortZone(kind, r, side);
+function archPortPoint(r: ArchNodeRect, kind: ArchNode['kind'], side: Side, pos: number, hasIcon = false): Pt {
+  const zone = legalPortZone(kind, r, side, hasIcon);
   const clamped = zone ? Math.max(zone.lo, Math.min(zone.hi, pos)) : pos;
+  // Icon node: land on the glyph box edge, not the label rect edge.
+  if (hasIcon) {
+    const g = iconGlyphBox(r);
+    switch (side) {
+      case 'left': return { x: g.x, y: clamped };
+      case 'right': return { x: g.x + g.w, y: clamped };
+      case 'top': return { x: clamped, y: g.y };
+      case 'bottom': return { x: clamped, y: g.y + g.h };
+    }
+  }
   if (kind === 'gateway' && isVertSide(side)) {
     const mid = r.y + r.h / 2;
     const inset = GATEWAY_OFF * Math.min(1, Math.abs(clamped - mid) / (r.h / 2));
