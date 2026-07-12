@@ -1112,8 +1112,14 @@ export function planEdges(
     mLo(node) >= mLo(z) - 0.01 && mHi(node) <= mHi(z) + 0.01
     && cLo(node) >= cLo(z) - 0.01 && cHi(node) <= cHi(z) + 0.01);
 
-  const straightShiftLimit = (node: PlacedNode): number =>
-    ctx.optimize && degree.get(node.id) === 1 && !isContained(node) ? 160 : 24;
+  // A node with a single connection should meet its neighbour's center so the
+  // edge runs straight — move the object, not the line. Uncontained leaves may
+  // travel far; contained ones get a generous but zone-bounded allowance
+  // (tryShiftNode still enforces zone padding and node separation).
+  const straightShiftLimit = (node: PlacedNode): number => {
+    if (!ctx.optimize || degree.get(node.id) !== 1) return 24;
+    return isContained(node) ? 64 : 160;
+  };
 
   const tryShiftNode = (node: PlacedNode, d: number): boolean => {
     // Fast mode keeps the historical cosmetic nudge. Tidy may make a larger

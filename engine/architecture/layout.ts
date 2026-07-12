@@ -560,10 +560,34 @@ export function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSee
             + (direction === 'LR' ? far.y - own.y : far.x - own.x));
         }
       }
+      // Clearance targets (V6.1): when this node's port lane hugs a zone that
+      // contains neither it nor its neighbours, try the placements that put
+      // the lane a full ZONE_LANE_GAP outside that zone's borders. The
+      // routed-score zoneMargin component decides whether the extra clearance
+      // is worth it.
+      const nodeInZone = (r: ArchNodeRect, z: ArchZoneBox): boolean =>
+        r.x >= z.x - 0.01 && r.x + r.w <= z.x + z.w + 0.01
+        && r.y >= z.y - 0.01 && r.y + r.h <= z.y + z.h + 0.01;
+      for (const z of zoneBoxes.values()) {
+        if (nodeInZone(rect, z)) continue;
+        if (direction === 'LR') {
+          const half = rect.h / 2;
+          addTarget(z.y - ZONE_LANE_GAP - half);       // port lane above the zone
+          addTarget(z.y + z.h + ZONE_LANE_GAP - half); // port lane below the zone
+        } else {
+          const half = rect.w / 2;
+          addTarget(z.x - ZONE_LANE_GAP - half);
+          addTarget(z.x + z.w + ZONE_LANE_GAP - half);
+        }
+      }
       const original = direction === 'LR' ? rect.y : rect.x;
+      // `cur` tracks the accepted position: an improvement is kept and the
+      // remaining targets still get a shot (a nearer target may fix a small
+      // defect while a farther one — e.g. full zone clearance — fixes more).
+      let cur = original;
       for (const target of [...targets].sort((a, b) => Math.abs(a - original) - Math.abs(b - original))) {
-        const delta = target - original;
-        if (Math.abs(delta) < 0.5 || Math.abs(delta) > 96) continue;
+        const delta = target - cur;
+        if (Math.abs(delta) < 0.5 || Math.abs(target - original) > 96) continue;
         const next = { ...rect, ...(direction === 'LR' ? { y: target } : { x: target }) };
         const hitsNode = [...nodeRects.values()].some((o) => o.id !== n.id
           && next.x < o.x + o.w + 8 && o.x < next.x + next.w + 8
@@ -603,9 +627,10 @@ export function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSee
         if (compareRoutedScore(score, bestScore) < 0) {
           edgeRoutes = candidateRoutes;
           bestScore = score;
-          break;
+          cur = target;
+          continue;
         }
-        if (direction === 'LR') rect.y = original; else rect.x = original;
+        if (direction === 'LR') rect.y = cur; else rect.x = cur;
       }
     }
 
@@ -797,7 +822,7 @@ function compareRoutedScore(a: RoutedScore, b: RoutedScore): number {
 function scoreRoutedLayout(layout: ArchitectureLayout): RoutedScore {
   interface Seg { edge: number; a: Pt; b: Pt; vert: boolean; }
   const segs: Seg[] = [];
-  let bends = 0, length = 0, nodeHits = 0, zoneHits = 0;
+  let bends = 0, length = 0, nodeHits = 0, zoneHits = 0, zoneMargin = 0;
   const zoneList = [...layout.zoneBoxes.values()];
   const rectInZone = (r: ArchNodeRect | undefined, z: ArchZoneBox): boolean =>
     !!r && r.x >= z.x - 0.01 && r.x + r.w <= z.x + z.w + 0.01
@@ -821,6 +846,23 @@ function scoreRoutedLayout(layout: ArchitectureLayout): RoutedScore {
       for (const z of forbidden) {
         if (hiX > z.x + 0.5 && loX < z.x + z.w - 0.5
           && hiY > z.y + 0.5 && loY < z.y + z.h - 0.5) zoneHits++;
+      }
+      // Border hugging: a long segment running parallel to ANY zone border
+      // (allowed or not, from either side) closer than ZONE_LANE_GAP reads as
+      // cramped. Perpendicular crossings and short stubs are exempt.
+      const G = ZONE_LANE_GAP;
+      const horizontal = Math.abs(a.y - b.y) < 0.25;
+      const runLen = horizontal ? hiX - loX : hiY - loY;
+      if (runLen > 24) {
+        for (const z of zoneList) {
+          if (horizontal) {
+            if (Math.min(hiX, z.x + z.w + G) - Math.max(loX, z.x - G) <= 24) continue;
+            if (Math.abs(a.y - z.y) < G || Math.abs(a.y - (z.y + z.h)) < G) { zoneMargin++; }
+          } else {
+            if (Math.min(hiY, z.y + z.h + G) - Math.max(loY, z.y - G) <= 24) continue;
+            if (Math.abs(a.x - z.x) < G || Math.abs(a.x - (z.x + z.w)) < G) { zoneMargin++; }
+          }
+        }
       }
     }
   });
@@ -846,7 +888,7 @@ function scoreRoutedLayout(layout: ArchitectureLayout): RoutedScore {
       if (insideV && insideH) crossings++;
     }
   }
-  return { nodeHits, zoneHits, overlaps, crossings, bends, length: Math.round(length), area: layout.width * layout.height };
+  return { nodeHits, zoneHits, overlaps, crossings, bends, zoneMargin, length: Math.round(length), area: layout.width * layout.height };
 }
 
 function getThemeLayers(themeName?: string): Record<string, LayerStyle> {
