@@ -58,3 +58,6 @@ coverage/
 .windsurf/
 .antigravity/
 .opencode/
+
+# AI-worker planning docs (local-only work orders, not shipped docs)
+docs/*implementation*.md
