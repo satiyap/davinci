@@ -78,16 +78,13 @@ function paintShape(node: ArchNode, r: ArchNodeRect, stroke: string, fill: strin
   switch (node.kind) {
     case 'person':
     case 'actor': {
-      // R5: mockup figure — head circle over a filled, closed shoulders path.
-      // Figure block = 44x44 above the label (matches the mockup's Customer).
+      // Clean avatar silhouette: a soft circular field prevents the head/body
+      // strokes from visually colliding at small PNG sizes.
       const cx = x + w / 2;
-      const headR = 13;
-      const headCy = y + 13;
-      // Shoulders: closed quadratic curve, filled with the node fill.
-      const sx = cx - 22;
-      const sy = y + 44;
-      return `<circle cx="${round(cx)}" cy="${round(headCy)}" r="${headR}" ${common}/>` +
-        `<path d="M ${round(sx)},${round(sy)} q 0 -24 22 -24 q 22 0 22 24 z" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+      const cy = y + 23;
+      return `<circle cx="${round(cx)}" cy="${round(cy)}" r="22" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`
+        + `<circle cx="${round(cx)}" cy="${round(y + 16)}" r="7" fill="none" stroke="${stroke}" stroke-width="${sw}"/>`
+        + `<path d="M ${round(cx - 13)} ${round(y + 38)} C ${round(cx - 12)} ${round(y + 27)}, ${round(cx + 12)} ${round(y + 27)}, ${round(cx + 13)} ${round(y + 38)}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round"/>`;
     }
     case 'database':
     case 'cache': {

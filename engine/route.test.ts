@@ -167,19 +167,19 @@ describe('Hotfix 03 R4 — edge labels', () => {
 });
 
 describe('Hotfix 03 R5 — person icon', () => {
-  test('OTT repro: person figure has closed shoulders path', () => {
+  test('OTT repro: person figure has clean avatar silhouette', () => {
     const svg = renderDiagram(parseDiagram(readFileSync(join(reproDir, 'ott-streaming.dsl'), 'utf-8')));
-    expect(svg).toContain('q 0 -24 22 -24 q 22 0 22 24 z');
+    expect(svg).toContain('stroke-linecap="round"');
   });
 
-  test('arch-payments: person figure has closed shoulders path', () => {
+  test('arch-payments: person figure has clean avatar silhouette', () => {
     const svg = renderDiagram(parseDiagram(readFileSync(join(examplesDir, 'arch-payments.dsl'), 'utf-8')));
-    expect(svg).toContain('q 0 -24 22 -24 q 22 0 22 24 z');
+    expect(svg).toContain('stroke-linecap="round"');
   });
 
-  test('arch-tb: person figure has closed shoulders path', () => {
+  test('arch-tb: person figure has clean avatar silhouette', () => {
     const svg = renderDiagram(parseDiagram(readFileSync(join(examplesDir, 'arch-tb.dsl'), 'utf-8')));
-    expect(svg).toContain('q 0 -24 22 -24 q 22 0 22 24 z');
+    expect(svg).toContain('stroke-linecap="round"');
   });
 });
 
