@@ -23,6 +23,7 @@ import {
   type Pt, type Side,
 } from '../graph/route';
 import { planEdges, PORT_PITCH } from '../graph/channel';
+import { getZonePreset } from './zone-presets';
 
 const NODE_FONT = 13;
 const STEREO_FONT = 8.5;
@@ -184,6 +185,14 @@ function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSeed: Arra
   };
 
   const PADDING_SIDE = 16, PADDING_TOP = 30, PADDING_BOTTOM = 16;
+  // Hotfix 07 — every zone's header (label, plus badge when the preset has
+  // one) straddles its top border: the badge protrudes 12px above the line,
+  // a bare label ~7px. Headers hold no interior content anymore, so the
+  // uniform PADDING_TOP band is enough clearance for a child's protrusion.
+  const BADGE_PROTRUSION = 12;
+  const LABEL_PROTRUSION = 7;
+  const hasBadge = (zid: string): boolean =>
+    !!getZonePreset(zoneMap.get(zid)?.kind)?.badge;
 
   // 1. Measure nodes.
   const nodeSizes = new Map<string, { w: number; h: number }>();
@@ -683,7 +692,17 @@ function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSeed: Arra
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   const grow = (x: number, y: number) => { minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); };
   for (const r of nodeRects.values()) { const bb = shapeBBox(nodeMap.get(r.id)?.kind ?? 'node', r); grow(bb.x, bb.y); grow(bb.x + bb.w, bb.y + bb.h); }
-  for (const zb of zoneBoxes.values()) { grow(zb.x, zb.y); grow(zb.x + zb.w, zb.y + zb.h); }
+  for (const zb of zoneBoxes.values()) {
+    grow(zb.x, zb.y); grow(zb.x + zb.w, zb.y + zb.h);
+    // Hotfix 07 — badge+label row straddles the top border: reserve its
+    // protrusion above the box and the label's on-line right extent.
+    const badge = hasBadge(zb.id);
+    const label = zoneMap.get(zb.id)?.label ?? '';
+    grow(
+      zb.x + (badge ? 38 : 12) + maxLineWidth(label, 11.5) + 6,
+      zb.y - (badge ? BADGE_PROTRUSION : LABEL_PROTRUSION),
+    );
+  }
   for (const er of edgeRoutes) {
     for (const p of er.points) grow(p.x, p.y);
     if (er.labelW > 0) { grow(er.labelX - er.labelW / 2, er.labelY - 8); grow(er.labelX + er.labelW / 2, er.labelY + 8); }

@@ -9,7 +9,7 @@
 import type { ArchitectureModel, Theme, ArchNode, ArchNodeKind } from '../types';
 import { getTheme } from '../themes';
 import { renderLayerLegend } from '../core/legend';
-import { FONT_FAMILY } from '../core/text';
+import { FONT_FAMILY, maxLineWidth } from '../core/text';
 import { NODE_NAME, EDGE_LABEL, STEREO_TAG, TITLE, ZONE_LABEL, zoneColors, filledArrowMarker, crossArrowMarker } from '../core/style';
 import { buildPath, round } from '../graph/route';
 import { layoutArchitecture, resolveLayerStyle, type ArchNodeRect } from './layout';
@@ -169,15 +169,24 @@ export function renderArchitecture(model: ArchitectureModel, themeName = 'defaul
     const zc = zoneColors(zone.fill);
     const fill = zone.fill ?? preset?.fillTint ?? zc.fill;
     const border = preset?.border ?? zc.border;
-    const rx = preset?.rx ?? 10;
+    // Hotfix 07 — uniform corner radius for every zone, typed or generic.
+    const rx = preset?.rx ?? 2;
     const dashAttr = preset?.dash === 'dashed' ? ' stroke-dasharray="5 3"' : '';
-    body += `<rect x="${round(zb.x)}" y="${round(zb.y)}" width="${round(zb.w)}" height="${round(zb.h)}" rx="${rx}" fill="${fill}" fill-opacity="0.45" stroke="${border}" stroke-width="1.2"${dashAttr}/>`;
     const labelColor = preset?.labelColor ?? zc.label;
     const labelItalic = preset?.labelItalic ? ' font-style="italic"' : '';
-    const labelX = preset?.badge ? round(zb.x + 34) : round(zb.x + 12);
-    body += `<text x="${labelX}" y="${round(zb.y + 20)}" font-family="${FONT_FAMILY}" font-size="${ZONE_LABEL.size}" font-weight="${ZONE_LABEL.weight}" fill="${labelColor}"${labelItalic}>${esc(zone.label)}</text>`;
+    // Hotfix 07 — the zone header straddles the top border ("group icon on the
+    // frame"): the badge, when present, is centered on the line and the border
+    // path breaks around the on-line label, fieldset/legend style.
+    const labelX = round(zb.x + (preset?.badge ? 38 : 12));
+    const labelW = maxLineWidth(zone.label, ZONE_LABEL.size);
+    const gapStart = round(zb.x + (preset?.badge ? 20 : 8)); // badge gap start hides behind the opaque badge
+    const gapEnd = round(labelX + labelW + 6);
+    const x0 = round(zb.x), y0 = round(zb.y), x1 = round(zb.x + zb.w), y1 = round(zb.y + zb.h);
+    body += `<rect x="${x0}" y="${y0}" width="${round(zb.w)}" height="${round(zb.h)}" rx="${rx}" fill="${fill}" fill-opacity="0.45"/>`;
+    body += `<path d="M ${Math.min(gapEnd, x1 - rx)},${y0} L ${x1 - rx},${y0} Q ${x1},${y0} ${x1},${y0 + rx} L ${x1},${y1 - rx} Q ${x1},${y1} ${x1 - rx},${y1} L ${x0 + rx},${y1} Q ${x0},${y1} ${x0},${y1 - rx} L ${x0},${y0 + rx} Q ${x0},${y0} ${x0 + rx},${y0} L ${gapStart},${y0}" fill="none" stroke="${border}" stroke-width="1.2"${dashAttr}/>`;
+    body += `<text x="${labelX}" y="${round(zb.y + 4)}" font-family="${FONT_FAMILY}" font-size="${ZONE_LABEL.size}" font-weight="${ZONE_LABEL.weight}" fill="${labelColor}"${labelItalic}>${esc(zone.label)}</text>`;
     if (preset?.badge) {
-      const bx = round(zb.x + 8), by = round(zb.y + 6);
+      const bx = round(zb.x + 8), by = round(zb.y - 12);
       body += `<rect x="${bx}" y="${by}" width="24" height="24" rx="2" fill="${preset.badge.fill}"/>`;
       if (preset.badge.glyph) {
         body += `<text x="${bx + 12}" y="${by + 17}" font-family="${FONT_FAMILY}" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">${esc(preset.badge.glyph)}</text>`;
