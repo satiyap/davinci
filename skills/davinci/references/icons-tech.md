@@ -2,8 +2,9 @@
 
 The `tech` icon pack ships 21 technology logos for architecture diagrams, generated
 from [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0-1.0
-collection), pinned to release `16.26.0`. Each icon is a single monochrome path
-rendered white-on-brand (or dark-on-light brands) on a 56px davinci tile.
+collection), pinned to release `16.26.0`. Each icon is a single monochrome path rendered as a transparent, brand-colored
+glyph (no tile), matching the aws/gcp packs.
+rendered as a transparent brand-colored glyph on the 56px tile.
 
 Regenerate the pack with `bun run tools/icons/build.ts` (see
 [`tools/icons/README.md`](../tools/icons/README.md)). Do not edit
@@ -35,8 +36,8 @@ Regenerate the pack with `bun run tools/icons/build.ts` (see
 | `tech.keycloak` | — | Keycloak `#4D4D4D` |
 | `tech.clickhouse` | — | ClickHouse `#FFCC01` |
 
-Light brand tiles (Vault, ClickHouse) render a dark glyph for WCAG non-text
-contrast; every other brand renders a white glyph.
+Near-black brands (Kafka, Helm) are floored to a dark slate so they read on
+the light canvas; every other brand keeps its own color.
 
 ## Pending from the initial inventory
 

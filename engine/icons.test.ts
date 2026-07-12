@@ -96,12 +96,13 @@ describe('icons — tech pack (hotfix-09)', () => {
     'vault', 'keycloak', 'clickhouse',
   ];
 
-  test('every tech ref resolves to a themed tile', () => {
+  test('every tech ref resolves to a transparent brand-colored glyph', () => {
     for (const ref of REFS) {
       const svg = resolveIcon(`tech.${ref}`);
       expect(svg, ref).toBeDefined();
-      // davinci rounded-square tile + scaled glyph path, no leftover <title>.
-      expect(svg!).toContain('<rect x="4" y="4" width="56" height="56" rx="11"');
+      // transparent background (no tile rect) + scaled glyph path, matching the
+      // aws/gcp packs; no leftover <title>.
+      expect(svg!).not.toContain('<rect');
       expect(svg!).toContain('<path d="');
       expect(svg!.toLowerCase()).not.toContain('<title');
     }
@@ -115,12 +116,15 @@ describe('icons — tech pack (hotfix-09)', () => {
     expect(resolveIcon('tech.mongo')).toBe(resolveIcon('tech.mongodb'));
   });
 
-  test('light brand tiles use a dark glyph for legibility', () => {
-    // Vault (#FFEC6E) and ClickHouse (#FFCC01) are too light for white text.
-    expect(resolveIcon('tech.vault')).toContain('fill="#1E293B"');
-    expect(resolveIcon('tech.clickhouse')).toContain('fill="#1E293B"');
-    // A dark tile (kubernetes #326CE5) keeps the white glyph.
-    expect(resolveIcon('tech.kubernetes')).toContain('fill="#FFFFFF"');
+  test('near-black brands are floored to a readable ink (transparent glyph)', () => {
+    // Simple Icons are monochrome: the glyph takes the brand hex. Near-black
+    // brands (Kafka #231F20, Helm #0F1689) would be an invisible black
+    // silhouette on the light canvas, so they use a dark slate instead.
+    expect(resolveIcon('tech.kafka')).toContain('fill="#1E293B"');
+    expect(resolveIcon('tech.helm')).toContain('fill="#1E293B"');
+    // A mid/bright brand keeps its own color (kubernetes #326CE5, redis #FF4438).
+    expect(resolveIcon('tech.kubernetes')).toContain('fill="#326CE5"');
+    expect(resolveIcon('tech.redis')).toContain('fill="#FF4438"');
   });
 
   test('iconpack tech is known (no DV3002)', () => {

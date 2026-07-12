@@ -26,35 +26,6 @@ const TOOLS_DIR = join(ROOT, 'tools', 'icons');
 
 // ---- helpers --------------------------------------------------------------
 
-/** Relative luminance (sRGB) of a #rrggbb hex, 0..1. */
-function luminance(hex: string): number {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return 0;
-  const n = parseInt(m[1], 16);
-  const ch = (v: number): number => {
-    const c = v / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  const r = (n >> 16) & 0xff, g = (n >> 8) & 0xff, b = n & 0xff;
-  return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b);
-}
-
-/** WCAG contrast ratio between two hex colors. */
-function contrast(a: string, b: string): number {
-  const la = luminance(a), lb = luminance(b);
-  const hi = Math.max(la, lb), lo = Math.min(la, lb);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-const DARK_GLYPH = '#1E293B';
-
-/** Pick the glyph color: white by default (brand-consistent), switching to
- *  dark only when white fails the WCAG 3:1 non-text contrast minimum. */
-function glyphColor(brand: string): string {
-  if (contrast(brand, '#FFFFFF') >= 3) return '#FFFFFF';
-  return contrast(brand, DARK_GLYPH) >= contrast(brand, '#FFFFFF') ? DARK_GLYPH : '#FFFFFF';
-}
-
 /** Extract the single <path d="…"> from a Simple Icons SVG. */
 function extractPath(svg: string): string {
   const paths = [...svg.matchAll(/<path\b[^>]*\bd="([^"]*)"[^>]*>/gi)];
@@ -64,12 +35,22 @@ function extractPath(svg: string): string {
   return paths[0]![1]!;
 }
 
-/** Theme a Simple Icons 24×24 monochrome path onto davinci's 64×64 tile. */
+/** Relative luminance (sRGB) of a #rrggbb hex, 0..1. */
+function luminance(hex: string): number {
+  const n = parseInt(hex.replace('#', ''), 16);
+  const ch = (v: number) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * ch((n >> 16) & 255) + 0.7152 * ch((n >> 8) & 255) + 0.0722 * ch(n & 255);
+}
+
+/** Theme a Simple Icons 24×24 monochrome path onto davinci's 64×64 tile.
+ *  Transparent background + the brand-colored glyph, matching the aws/gcp packs
+ *  (Simple Icons ships a single monochrome path; the brand hex is its color).
+ *  Near-black brands (Kafka #231F20, Helm #0F1689) would read as an invisible
+ *  black silhouette on the light canvas, so floor them to a dark slate. */
 function themeSimpleIcon(brand: string, d: string): string {
-  const glyph = glyphColor(brand);
+  const fill = luminance(brand) < 0.06 ? '#1E293B' : brand;
   // 24×24 → content box 4..60 (56px): translate(4,4) scale(56/24).
-  return `<rect x="4" y="4" width="56" height="56" rx="11" fill="${brand}"/>`
-    + `<g transform="translate(4 4) scale(2.3333)" fill="${glyph}"><path d="${d}"/></g>`;
+  return `<g transform="translate(4 4) scale(2.3333)" fill="${fill}"><path d="${d}"/></g>`;
 }
 
 async function fetchText(url: string): Promise<string> {
