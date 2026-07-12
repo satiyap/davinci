@@ -40,5 +40,5 @@ Run `listIcons('aws')` (or open the contact sheet) for the full list of 303 refs
 
 Official AWS Architecture Icons, used per the terms at
 <https://aws.amazon.com/architecture/icons/> (architecture diagram use). The
-embedded artwork is unmodified except for geometric rescaling to the 64×64 tile
-and inlining the background fill.
+embedded glyph is unmodified in shape; the background square is removed and
+the glyph takes the square's category color (transparent-background style).

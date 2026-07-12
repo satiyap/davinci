@@ -72,17 +72,19 @@ describe('icons — parser integration', () => {
     expect(svg).toContain('viewBox="0 0 64 64"');
   });
 
-  test('aws icons are the official Architecture Icons (colored square + white glyph)', () => {
+  test('aws icons are transparent, category-colored glyphs (no square, official artwork)', () => {
     const rds = resolveIcon('aws.rds')!;
     const sns = resolveIcon('aws.sns')!;
-    // official Arch_*_64: full-bleed colored rect + a white glyph path, and no
-    // nested svg tag leaks into the inner-SVG tile.
-    expect(rds).toContain('<rect');
-    expect(rds).toContain('fill="#FFFFFF"');
+    // We ship the official service glyph on a transparent background: the
+    // full-bleed 80x80 category square is dropped and the glyph is recolored
+    // from white to that category color. No leftover square, no white fill, no
+    // nested svg tag.
+    expect(sns).toContain('<path');
+    expect(sns).toContain('#E7157B'); // Application Integration category color
+    expect(sns).not.toMatch(/width="80"/);
+    expect(sns).not.toMatch(/#FFFFFF/i);
+    expect(rds).not.toMatch(/width="80"/);
     expect(rds).not.toContain('<svg');
-    expect(sns).toContain('<rect');
-    expect(sns).toContain('fill="#FFFFFF"');
-    expect(sns).not.toContain('<svg');
   });
 });
 

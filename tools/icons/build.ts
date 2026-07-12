@@ -142,16 +142,17 @@ function normalizeAwsServiceIcon(svg: string): string {
   let inner = svg.slice(open + 1, close);
   inner = inner.replace(/<title>[\s\S]*?<\/title>/gi, '');
   inner = inner.replace(/\sid="[^"]*"/g, '');
-  // The colored category square gets its fill from a parent <g fill="#..">,
-  // which some SVG renderers do not cascade through the wrapping <g>/transform
-  // — the square then renders transparent and only the white glyph shows. Push
-  // that fill onto the background <rect> explicitly.
+  // AWS service icons are a full-bleed colored category square + a white glyph.
+  // We want the transparent-background look (glyph only, no square): drop the
+  // background <g fill="#.."><rect 80x80/></g> and recolor the white glyph to
+  // that category color, so the mark reads on any canvas and matches the bare
+  // gcp/azure glyphs.
+  let squareColor = '#232F3E';
   inner = inner.replace(
-    /<g fill="(#[0-9A-Fa-f]{3,8})">\s*<rect([^>]*?)\/?>(\s*<\/rect>)?\s*<\/g>/g,
-    (_m, color: string, attrs: string) => {
-      const a = attrs.replace(/\sfill="[^"]*"/g, '');
-      return `<rect${a} fill="${color}"/>`;
-    });
+    /<g fill="(#[0-9A-Fa-f]{3,8})">\s*<rect[^>]*width="80"[^>]*>(\s*<\/rect>)?\s*<\/g>/g,
+    (_m, color: string) => { squareColor = color; return ''; });
+  inner = inner.replace(/fill="#FFFFFF"/gi, `fill="${squareColor}"`);
+  inner = inner.replace(/fill="#FFF"/gi, `fill="${squareColor}"`);
   // Draw on the shared 4..60 content box (translate 4, scale 0.7 → 80*0.7=56)
   // so AWS tiles align with the tech/gcp/azure packs instead of bleeding 0..64.
   return `<g transform="translate(4 4) scale(0.7)">${inner}</g>`;
