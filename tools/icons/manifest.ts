@@ -147,58 +147,42 @@ export const AWS_ALIASES: Record<string, string> = {
   'quicksight': 'quick',
 };
 
-/** Google Cloud product icons (official, 2025 icon system).
+/** Google Cloud product icons — comprehensive per-service set.
 
-  Google's 2025 icon system ships ~40 unique core-product icons (4-color) plus
-  ~25 general category icons (2-color). Core products map to their unique icon;
-  general products map to their category icon (per Google's product-icon guide).
-  Both zips are fetched and unzipped; the bare colored glyphs are embedded
-  scaled onto the 64x64 tile (no plate - the official artwork stands alone).
-  GCP class-based fills (st0..stN) are inlined so multiple GCP icons in one
-  document do not collide. License: Google Cloud terms (architecture use). */
+  Google's current (2025) icon system collapses most products to ~25 category
+  icons, so it can't give a distinct icon per service. For per-service coverage
+  we use Google's legacy product icon set (216 unique service icons, SVG),
+  mirrored 1:1 (unmodified) by github.com/AwesomeLogos/google-cloud-icons which
+  expands Google's official zip. The build auto-discovers every SVG and derives
+  the ref from the file name; class-based fills are inlined so icons never
+  collide. Transparent background (colored glyph, no tile), matching aws/azure. */
 export const GCP_MANIFEST: PackManifest = {
   name: 'gcp',
-  title: 'Google Cloud (official)',
+  title: 'Google Cloud (official, legacy per-service set)',
   status: 'ready',
-  sourceUrl: 'https://services.google.com/fh/files/misc/core-products-icons.zip',
-  extraSourceUrls: ['https://services.google.com/fh/files/misc/category-icons.zip'],
-  sourceVersion: '2025 product icon system',
+  sourceUrl: 'https://github.com/AwesomeLogos/google-cloud-icons/archive/refs/heads/main.tar.gz',
+  sourceVersion: 'google-cloud-icons (AwesomeLogos mirror of the official legacy set)',
   license: 'vendor-terms',
   licenseUrl: 'https://cloud.google.com/icons',
-  icons: [
-    // core products (unique 4-color icons)
-    { ref: 'compute-engine', source: 'ComputeEngine-512-color-rgb.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'gke', source: 'GKE-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'cloud-run', source: 'CloudRun-512-color-rgb.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'cloud-storage', source: 'Cloud_Storage-512-color.svg', brand: '#4285F4', license: 'vendor-terms', aliases: ['gcs'] },
-    { ref: 'cloud-sql', source: 'CloudSQL-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'spanner', source: 'CloudSpanner-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'bigquery', source: 'BigQuery-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'vertex-ai', source: 'VertexAI-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
-    // general products -> category icons (Google's 2025 system)
-    { ref: 'cloud-functions', source: 'ServerlessComputing-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'app-engine', source: 'ServerlessComputing-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'firestore', source: 'Databases-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'bigtable', source: 'Databases-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'memorystore', source: 'Databases-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'dataflow', source: 'DataAnalytics-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'dataproc', source: 'DataAnalytics-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'pubsub', source: 'DataAnalytics-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'cloud-load-balancing', source: 'Networking-512-color-rgb.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'cloud-cdn', source: 'Networking-512-color-rgb.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'cloud-dns', source: 'Networking-512-color-rgb.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'cloud-armor', source: 'SecurityIdentity-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'vpc', source: 'Networking-512-color-rgb.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'iam', source: 'SecurityIdentity-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'secret-manager', source: 'SecurityIdentity-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'kms', source: 'SecurityIdentity-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'monitoring', source: 'Observability-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'logging', source: 'Observability-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
-  ],
-  note: 'Generated from the official Google Cloud product icon zips (2025 ' +
-    'system). Core products use their unique 4-color icon; general products ' +
-    'use their official category icon (so e.g. cloud-cdn and cloud-dns share ' +
-    'the Networking icon - this is how Google groups them in 2025).',
+  // Empty: the GCP builder discovers every SVG itself and derives the ref.
+  icons: [],
+  note: 'Generated from Google\'s legacy per-service product icons (216, via ' +
+    'the AwesomeLogos mirror of the official zip). Ref is derived from the file ' +
+    'name (compute_engine -> compute-engine). Class fills inlined; transparent bg.',
+};
+
+/** Short GCP aliases layered on top of the auto-derived names. */
+export const GCP_ALIASES: Record<string, string> = {
+  'gcs': 'cloud-storage',
+  'gke': 'google-kubernetes-engine',
+  'pubsub': 'pubsub',
+  'iam': 'identity-and-access-management',
+  'kms': 'key-management-service',
+  'vertex-ai': 'vertexai',
+  'monitoring': 'cloud-monitoring',
+  'logging': 'cloud-logging',
+  'spanner': 'cloud-spanner',
+  'vpc': 'virtual-private-cloud',
 };
 
 /** Azure architecture icons (official, Microsoft Learn).

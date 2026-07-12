@@ -57,6 +57,15 @@ export const ICON_ALIASES: Record<string, string> = {
   'tech.k8s': 'tech.kubernetes',
   'tech.gha': 'tech.github-actions',
   'gcp.gcs': 'gcp.cloud-storage',
+  'gcp.gke': 'gcp.google-kubernetes-engine',
+  'gcp.pubsub': 'gcp.pubsub',
+  'gcp.iam': 'gcp.identity-and-access-management',
+  'gcp.kms': 'gcp.key-management-service',
+  'gcp.vertex-ai': 'gcp.vertexai',
+  'gcp.monitoring': 'gcp.cloud-monitoring',
+  'gcp.logging': 'gcp.cloud-logging',
+  'gcp.spanner': 'gcp.cloud-spanner',
+  'gcp.vpc': 'gcp.virtual-private-cloud',
   'azure.cosmos': 'azure.cosmos-db',
 };
 

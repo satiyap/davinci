@@ -105,10 +105,12 @@ async function ensureZipAssets(pack: string, manifest: PackManifest): Promise<st
   const assetsDir = join(TOOLS_DIR, 'assets', pack);
   const marker = join(assetsDir, manifest.sourceVersion.replace(/[^A-Za-z0-9]/g, '_'));
   if (existsSync(marker)) return assetsDir;
-  // If the vendor tree was already extracted (e.g. dropped in manually), use it
-  // as-is rather than re-downloading — the pinned URL can rotate per release.
+  // If the vendor tree was already extracted (dropped in manually, or a
+  // non-zip source like a tarball), use it as-is rather than re-downloading —
+  // the pinned URL can rotate per release / not be a zip.
   if (existsSync(assetsDir)
-      && readdirSync(assetsDir).some((n) => /Icons/i.test(n))) {
+      && (readdirSync(assetsDir, { recursive: true }) as string[])
+        .some((n) => n.endsWith('.svg'))) {
     writeFileSync(marker, manifest.sourceVersion);
     return assetsDir;
   }
@@ -210,14 +212,14 @@ function normalizeGcpIcon(svg: string): string {
   let inner = svg.slice(open + 1, close);
   // class -> fill map from the <style> block (.stN { fill: <color> })
   const cls: Record<string, string> = {};
-  const styleMatch = inner.match(/<style>([\s\S]*?)<\/style>/i);
+  const styleMatch = inner.match(/<style[^>]*>([\s\S]*?)<\/style>/i);
   if (styleMatch) {
     const re = /\.([A-Za-z0-9_-]+)\s*\{[^}]*?fill:\s*([^;}]+)/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(styleMatch[1]!))) cls[m[1]!] = m[2]!.trim();
   }
-  inner = inner.replace(/<defs>[\s\S]*?<\/defs>/gi, '');
-  inner = inner.replace(/<style>[\s\S]*?<\/style>/gi, '');
+  inner = inner.replace(/<defs[^>]*>[\s\S]*?<\/defs>/gi, '');
+  inner = inner.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '');
   inner = inner.replace(/<title>[\s\S]*?<\/title>/gi, '');
   inner = inner.replace(/<g id="bounding_box">[\s\S]*?<\/g>/gi, '');
   // inline class="stN" -> fill="<color>"
@@ -226,20 +228,32 @@ function normalizeGcpIcon(svg: string): string {
     const fill = cls[first];
     return fill ? ' fill="' + fill + '"' : '';
   });
-  // 512x512 art with internal padding -> content box 4..60 (scale 56/512).
-  return '<g transform="translate(4 4) scale(0.109375)">' + inner + '</g>';
+  // Scale the art (viewBox may be 24, 48 or 512) to the 4..60 content box.
+  const vb = svg.match(/viewBox="0 0 ([0-9.]+) ([0-9.]+)"/i);
+  const w = vb ? parseFloat(vb[1]!) : 512;
+  const scale = 56 / w;
+  return '<g transform="translate(4 4) scale(' + scale.toFixed(5) + ')">' + inner + '</g>';
+}
+
+function gcpRefFromFile(base: string): string {
+  return base.replace(/\.svg$/i, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
 async function buildGcpPack(manifest: PackManifest): Promise<BuiltIcon[]> {
   const { readdirSync } = await import('node:fs');
   const assetsDir = await ensureZipAssets('gcp', manifest);
-  const all = readdirSync(assetsDir, { recursive: true }) as string[];
+  const all = (readdirSync(assetsDir, { recursive: true }) as string[])
+    .filter((p) => !p.includes('__MACOSX') && p.endsWith('.svg'));
+  const byRef = new Map<string, string>();
+  for (const p of all) byRef.set(gcpRefFromFile(p.split(/[\\/]/).pop()!), p);
   const out: BuiltIcon[] = [];
-  for (const spec of manifest.icons) {
-    const match = all.find((p) => !p.includes('__MACOSX') && p.endsWith(spec.source));
-    if (!match) throw new Error('GCP icon ' + spec.ref + ': ' + spec.source + ' not found under ' + assetsDir);
-    const svg = await fetchText('file://' + join(assetsDir, match));
-    out.push({ spec, inner: normalizeGcpIcon(svg) });
+  for (const [ref, rel] of [...byRef].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const svg = await fetchText('file://' + join(assetsDir, rel));
+    out.push({
+      spec: { ref, source: rel.split(/[\\/]/).pop()!, brand: '#4285F4', license: 'vendor-terms' },
+      inner: normalizeGcpIcon(svg),
+    });
   }
   return out;
 }
@@ -385,8 +399,8 @@ function contactSheet(
 <main>
   <div class="controls"><button id="theme">switch to dark</button></div>
   ${section('Tech stack (Simple Icons, CC0-1.0 collection)', 'ready', techCells)}
-  ${section('AWS (official Architecture Icons, Q1 2025)', 'ready', awsCells)}
-  ${section('Google Cloud (official, 2025 icon system)', 'ready', gcpCells)}
+  ${section('AWS (official Architecture Icons, Q2 2026)', 'ready', awsCells)}
+  ${section('Google Cloud (official per-service icons)', 'ready', gcpCells)}
   ${section('Azure (official Public Service Icons, V23)', 'ready', azureCells)}
   ${pendSections}
 </main>
