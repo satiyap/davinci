@@ -53,5 +53,8 @@ Names are normalized to kebab-case. Aliases resolve to the canonical name.
 
 Total: 44 icons.
 
-These core icons are simple placeholder glyphs. Run `scripts/build-icon-packs.ts`
-with the official AWS Architecture Icons asset zip to regenerate with the real icons.
+The core pack ships compact symbolic SVG glyphs designed for Davinci's 56px
+architecture tiles. They contain no text abbreviations and remain crisp in SVG
+and high-density PNG output. Teams that require the vendor asset set can run
+`scripts/build-icon-packs.ts` with the AWS Architecture Icons asset zip to
+regenerate the pack from those assets.

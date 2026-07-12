@@ -70,6 +70,15 @@ describe('icons — parser integration', () => {
     expect(svg).toContain('data-davinci-type="architecture"');
     expect(svg).toContain('viewBox="0 0 64 64"');
   });
+
+  test('aws-core uses symbolic vector glyphs, not abbreviation placeholders', () => {
+    const rds = resolveIcon('aws.rds')!;
+    const ec2 = resolveIcon('aws.ec2')!;
+    expect(rds).toContain('<ellipse');
+    expect(ec2).toContain('<path');
+    expect(rds).not.toContain('>RDS<');
+    expect(ec2).not.toContain('>EC2<');
+  });
 });
 
 describe('zone presets', () => {
