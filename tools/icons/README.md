@@ -15,9 +15,9 @@ This builds every pack whose source assets are available and (re)writes:
 - `engine/icons/packs/tech.ts` — tech pack (Simple Icons, CC0-1.0)
 - `tools/icons/contact-sheet.html` — review UI (light + dark, grouped by pack)
 
-The cloud packs (aws/gcp/azure) are `pending-assets`: their manifest + allowlist
-are recorded in `manifest.ts`, but the generator skips them until the official
-vendor artwork is dropped into `tools/icons/assets/<pack>/`.
+The cloud packs (aws/gcp/azure) are generated from official vendor zips fetched
+from pinned URLs; the zips are gitignored under `tools/icons/assets/`, only the
+generated `engine/icons/packs/*.ts` are committed.
 
 ## Manifest
 
@@ -38,10 +38,12 @@ monochrome `<path>` in a 24×24 viewBox. The pipeline:
    (`#1E293B`) when white falls below 3:1 (Vault, ClickHouse).
 5. Emit `tech.ts` with a source/license header and a per-icon license table.
 
-## Cloud packs (pending official assets)
+## Cloud packs (AWS, GCP, Azure — official)
 
-`gcp` and `azure` require the official vendor icon packages, which are
-license-gated binary zips that cannot be vendored here. To generate one:
+All three cloud packs are generated from official vendor zips fetched
+from pinned URLs (AWS Asset Package, Google core+category zips, Azure Public
+Service Icons V23). The zips are gitignored under tools/icons/assets/; only
+the generated engine/icons/packs/*.ts are committed. To refresh or add icons:
 
 1. Download the official set:
    - AWS — <https://aws.amazon.com/architecture/icons/>
@@ -49,19 +51,16 @@ license-gated binary zips that cannot be vendored here. To generate one:
    - Azure — <https://learn.microsoft.com/en-us/azure/architecture/icons/>
 2. Unzip into `tools/icons/assets/<pack>/` (one `.svg` per icon, named per the
    vendor tree).
-3. Fill in each manifest icon's `source` field with the vendor file basename
-   and implement the pack-specific normalizer (flatten groups/transforms, run
-   svgo, rescale to 64×64 with 4px padding, prefix ids, budget-check ~4KB/icon).
-   GCP/Azure marks are *bare glyphs* and need a neutral plate
-   (`#FFFFFF` fill, `#E2E8F0` 1px stroke); AWS icons carry their own gradient
-   squares. Keep official artwork/colors unmodified per vendor guidelines.
-4. Set the pack `status` to `ready` and run `bun run tools/icons/build.ts`.
-5. Register the emitted pack in `engine/icons/registry.ts` (`ensureCore`) and add
-   aliases.
+3. Each pack has a normalizer in `build.ts` placing the art on the 4..60
+   content box (so all packs align): AWS keeps its colored square (scale 0.7),
+   GCP inlines its class-based fills and strips the `<style>`, Azure keeps its
+   unique-id gradients. Artwork/colors are unmodified except geometric rescale.
+4. Run `bun run tools/icons/build.ts`; the emitted packs are registered in
+   `engine/icons/registry.ts` (`ensureCore`).
 
-The pack fully replaces the former hand-drawn `aws-core` glyphs (that file
-was removed); a diagram must never mix the two styles. msk, nat-gateway, user and users have no Arch_*_64 service icon in
-the pinned release and stay pending (see `AWS_PENDING` in manifest.ts).
+The AWS pack replaced the former hand-drawn `aws-core` glyphs (that file was
+removed). AWS `msk`, `nat-gateway`, `user` and `users` have no Arch_*_64
+service icon in the pinned release and stay pending (see `AWS_PENDING`).
 
 ## Contact sheet
 

@@ -11,6 +11,8 @@
  * stays zero-dependency.
  */
 import { AWS_ICONS } from './packs/aws';
+import { GCP_ICONS } from './packs/gcp';
+import { AZURE_ICONS } from './packs/azure';
 import { TECH_ICONS } from './packs/tech';
 
 export interface IconPack {
@@ -38,6 +40,8 @@ export const ICON_ALIASES: Record<string, string> = {
   'tech.elastic': 'tech.elasticsearch',
   'tech.k8s': 'tech.kubernetes',
   'tech.gha': 'tech.github-actions',
+  'gcp.gcs': 'gcp.cloud-storage',
+  'azure.cosmos': 'azure.cosmos-db',
 };
 
 const packs = new Map<string, IconPack>();
@@ -58,6 +62,8 @@ export function registerIconPack(pack: IconPack): void {
 function ensureCore(): void {
   if (coreRegistered) return;
   registerIconPack({ name: 'aws', icons: AWS_ICONS });
+  registerIconPack({ name: 'gcp', icons: GCP_ICONS });
+  registerIconPack({ name: 'azure', icons: AZURE_ICONS });
   registerIconPack({ name: 'tech', icons: TECH_ICONS });
   coreRegistered = true;
 }

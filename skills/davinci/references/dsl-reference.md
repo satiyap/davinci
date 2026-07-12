@@ -322,9 +322,13 @@ engine ships two icon packs pre-registered:
   `tech.kafka`, `tech.kubernetes` (alias `tech.k8s`), `tech.github-actions`
   (alias `tech.gha`).
 
-The official `gcp` and `azure` packs are generated from the vendor icon sets
-once their asset packages are supplied to `tools/icons/` (see
-`tools/icons/README.md`); until then their refs fall back to a generic node.
+- **`gcp`** — official Google Cloud product icons (2025 system, 26 refs). See
+  [`docs/icons-gcp.md`](icons-gcp.md). Core products get unique icons; general
+  products use their category icon (e.g. `gcp.cloud-cdn` shows the Networking
+  icon). Alias: `gcp.gcs` → `gcp.cloud-storage`.
+- **`azure`** — official Azure architecture icons (Public Service Icons V23,
+  22 refs). See [`docs/icons-azure.md`](icons-azure.md). Alias: `azure.cosmos`
+  → `azure.cosmos-db`.
 
 Unknown icon names fall back to a generic node with an `«<pack>.<name>»` tag
 (`DV3001` warning); an unknown pack name gives `DV3002`.

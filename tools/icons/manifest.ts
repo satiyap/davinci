@@ -42,6 +42,8 @@ export interface PackManifest {
   status: PackStatus;
   /** Where the source package lives. */
   sourceUrl: string;
+  /** Additional source zips for packs shipped as multiple downloads (GCP). */
+  extraSourceUrls?: string[];
   /** Pinned release / version string. */
   sourceVersion: string;
   /** License that covers the pack as a collection. */
@@ -184,80 +186,101 @@ export const AWS_MANIFEST: PackManifest = {
  *  pinned release — shown as placeholders in the contact sheet. */
 export const AWS_PENDING = ['msk', 'nat-gateway', 'user', 'users'];
 
-/** Google Cloud icons — official vendor artwork (license-gated). */
+/** Google Cloud product icons (official, 2025 icon system).
+
+  Google's 2025 icon system ships ~40 unique core-product icons (4-color) plus
+  ~25 general category icons (2-color). Core products map to their unique icon;
+  general products map to their category icon (per Google's product-icon guide).
+  Both zips are fetched and unzipped; the bare colored glyphs are embedded
+  scaled onto the 64x64 tile (no plate - the official artwork stands alone).
+  GCP class-based fills (st0..stN) are inlined so multiple GCP icons in one
+  document do not collide. License: Google Cloud terms (architecture use). */
 export const GCP_MANIFEST: PackManifest = {
   name: 'gcp',
   title: 'Google Cloud (official)',
-  status: 'pending-assets',
-  sourceUrl: 'https://cloud.google.com/icons',
-  sourceVersion: 'latest',
+  status: 'ready',
+  sourceUrl: 'https://services.google.com/fh/files/misc/core-products-icons.zip',
+  extraSourceUrls: ['https://services.google.com/fh/files/misc/category-icons.zip'],
+  sourceVersion: '2025 product icon system',
   license: 'vendor-terms',
   licenseUrl: 'https://cloud.google.com/icons',
   icons: [
-    { ref: 'compute-engine', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'gke', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'cloud-run', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'cloud-functions', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'app-engine', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'cloud-storage', source: '', brand: '#4285F4', license: 'vendor-terms', aliases: ['gcs'] },
-    { ref: 'cloud-sql', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'spanner', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'firestore', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'bigtable', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'memorystore', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'bigquery', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'dataflow', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'dataproc', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'pubsub', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'cloud-load-balancing', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'cloud-cdn', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'cloud-dns', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'cloud-armor', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'vpc', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'iam', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'secret-manager', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'kms', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'monitoring', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'logging', source: '', brand: '#4285F4', license: 'vendor-terms' },
-    { ref: 'vertex-ai', source: '', brand: '#4285F4', license: 'vendor-terms' },
+    // core products (unique 4-color icons)
+    { ref: 'compute-engine', source: 'ComputeEngine-512-color-rgb.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'gke', source: 'GKE-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'cloud-run', source: 'CloudRun-512-color-rgb.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'cloud-storage', source: 'Cloud_Storage-512-color.svg', brand: '#4285F4', license: 'vendor-terms', aliases: ['gcs'] },
+    { ref: 'cloud-sql', source: 'CloudSQL-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'spanner', source: 'CloudSpanner-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'bigquery', source: 'BigQuery-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'vertex-ai', source: 'VertexAI-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
+    // general products -> category icons (Google's 2025 system)
+    { ref: 'cloud-functions', source: 'ServerlessComputing-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'app-engine', source: 'ServerlessComputing-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'firestore', source: 'Databases-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'bigtable', source: 'Databases-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'memorystore', source: 'Databases-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'dataflow', source: 'DataAnalytics-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'dataproc', source: 'DataAnalytics-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'pubsub', source: 'DataAnalytics-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'cloud-load-balancing', source: 'Networking-512-color-rgb.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'cloud-cdn', source: 'Networking-512-color-rgb.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'cloud-dns', source: 'Networking-512-color-rgb.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'cloud-armor', source: 'SecurityIdentity-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'vpc', source: 'Networking-512-color-rgb.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'iam', source: 'SecurityIdentity-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'secret-manager', source: 'SecurityIdentity-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'kms', source: 'SecurityIdentity-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'monitoring', source: 'Observability-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
+    { ref: 'logging', source: 'Observability-512-color.svg', brand: '#4285F4', license: 'vendor-terms' },
   ],
-  note: 'Pending the official Google Cloud icon set.',
+  note: 'Generated from the official Google Cloud product icon zips (2025 ' +
+    'system). Core products use their unique 4-color icon; general products ' +
+    'use their official category icon (so e.g. cloud-cdn and cloud-dns share ' +
+    'the Networking icon - this is how Google groups them in 2025).',
 };
 
-/** Azure architecture icons — official vendor artwork (license-gated). */
+/** Azure architecture icons (official, Microsoft Learn).
+
+  Microsoft ships one zip of ~700 service icons (18x18, gradient-filled glyphs
+  with unique UUID gradient ids). The curated set below maps each davinci ref
+  to its service icon; gradients are embedded as-is (ids are unique per icon).
+  License: Microsoft icon terms (architecture diagram use). */
 export const AZURE_MANIFEST: PackManifest = {
   name: 'azure',
   title: 'Azure (official)',
-  status: 'pending-assets',
-  sourceUrl: 'https://learn.microsoft.com/en-us/azure/architecture/icons/',
-  sourceVersion: 'latest',
+  status: 'ready',
+  sourceUrl: 'https://arch-center.azureedge.net/icons/Azure_Public_Service_Icons_V23.zip',
+  sourceVersion: 'Azure_Public_Service_Icons_V23',
   license: 'vendor-terms',
   licenseUrl: 'https://learn.microsoft.com/en-us/azure/architecture/icons/',
   icons: [
-    { ref: 'aks', source: '', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'app-service', source: '', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'functions', source: '', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'container-apps', source: '', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'vm', source: '', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'virtual-network', source: '', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'application-gateway', source: '', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'front-door', source: '', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'load-balancer', source: '', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'api-management', source: '', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'cosmos-db', source: '', brand: '#0078D4', license: 'vendor-terms', aliases: ['cosmos'] },
-    { ref: 'sql-database', source: '', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'storage-account', source: '', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'blob-storage', source: '', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'service-bus', source: '', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'event-hubs', source: '', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'event-grid', source: '', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'key-vault', source: '', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'entra-id', source: '', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'monitor', source: '', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'cache-for-redis', source: '', brand: '#0078D4', license: 'vendor-terms' },
-    { ref: 'openai', source: '', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'aks', source: '10023-icon-service-Kubernetes-Services.svg', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'app-service', source: '10035-icon-service-App-Services.svg', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'functions', source: '10029-icon-service-Function-Apps.svg', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'container-apps', source: '02989-icon-service-Container-Apps-Environments.svg', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'vm', source: '10021-icon-service-Virtual-Machine.svg', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'virtual-network', source: '10061-icon-service-Virtual-Networks.svg', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'application-gateway', source: '10076-icon-service-Application-Gateways.svg', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'front-door', source: '10073-icon-service-Front-Door-and-CDN-Profiles.svg', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'load-balancer', source: '10062-icon-service-Load-Balancers.svg', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'api-management', source: '10042-icon-service-API-Management-Services.svg', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'cosmos-db', source: '10121-icon-service-Azure-Cosmos-DB.svg', brand: '#0078D4', license: 'vendor-terms', aliases: ['cosmos'] },
+    { ref: 'sql-database', source: '10130-icon-service-SQL-Database.svg', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'storage-account', source: '10086-icon-service-Storage-Accounts.svg', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'blob-storage', source: '10780-icon-service-Blob-Block.svg', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'service-bus', source: '10836-icon-service-Azure-Service-Bus.svg', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'event-hubs', source: '00039-icon-service-Event-Hubs.svg', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'event-grid', source: '10206-icon-service-Event-Grid-Topics.svg', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'key-vault', source: '10245-icon-service-Key-Vaults.svg', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'entra-id', source: '10231-icon-service-Entra-ID-Protection.svg', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'monitor', source: '00001-icon-service-Monitor.svg', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'cache-for-redis', source: '10137-icon-service-Cache-Redis.svg', brand: '#0078D4', license: 'vendor-terms' },
+    { ref: 'openai', source: '03438-icon-service-Azure-OpenAI.svg', brand: '#0078D4', license: 'vendor-terms' },
   ],
-  note: 'Pending the official Azure architecture icon set.',
+  note: 'Generated from the official Azure Public Service Icons (V23). Each ' +
+    'ref maps to its service icon; gradients keep their unique ids so ' +
+    'multiple Azure icons render correctly in one diagram.',
 };
 
 export const ALL_MANIFESTS: PackManifest[] = [

@@ -16,7 +16,7 @@
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import {
-  TECH_MANIFEST, AWS_MANIFEST, AWS_PENDING, SI_BASE, ALL_MANIFESTS,
+  TECH_MANIFEST, AWS_MANIFEST, AWS_PENDING, GCP_MANIFEST, AZURE_MANIFEST, SI_BASE, ALL_MANIFESTS,
   type PackManifest, type IconSpec,
 } from './manifest.ts';
 
@@ -97,27 +97,29 @@ async function buildTechPack(manifest: PackManifest): Promise<BuiltIcon[]> {
 
 // ---- AWS official service icons ------------------------------------------
 
-/** Ensure the official AWS asset package is unzipped under
- *  tools/icons/assets/aws/. The 13MB zip is fetched from the pinned URL the
- *  first time (gitignored — only the generated pack is committed). */
-async function ensureAwsAssets(manifest: PackManifest): Promise<string> {
-  const assetsDir = join(TOOLS_DIR, 'assets', 'aws');
+/** Ensure a vendor asset package is unzipped under tools/icons/assets/<pack>/.
+ *  Each pinned zip is fetched the first time (gitignored — only the generated
+ *  pack is committed) and extracted with the system `unzip` CLI. */
+async function ensureZipAssets(pack: string, manifest: PackManifest): Promise<string> {
+  const assetsDir = join(TOOLS_DIR, 'assets', pack);
   const marker = join(assetsDir, manifest.sourceVersion.replace(/[^A-Za-z0-9]/g, '_'));
   if (existsSync(marker)) return assetsDir;
   mkdirSync(assetsDir, { recursive: true });
-  const zipPath = join(assetsDir, 'asset-package.zip');
-  if (!existsSync(zipPath)) {
-    process.stdout.write(`  downloading AWS asset package from ${manifest.sourceUrl}\n`);
-    const res = await fetch(manifest.sourceUrl);
-    if (!res.ok) throw new Error(`HTTP ${res.status} for ${manifest.sourceUrl}`);
-    const buf = Buffer.from(await res.arrayBuffer());
-    writeFileSync(zipPath, buf);
+  const urls = [manifest.sourceUrl, ...(manifest.extraSourceUrls ?? [])];
+  for (let i = 0; i < urls.length; i++) {
+    const url = urls[i]!;
+    const zipPath = join(assetsDir, `asset-${i}.zip`);
+    if (!existsSync(zipPath)) {
+      process.stdout.write('  downloading ' + pack + ' asset package from ' + url + '\n');
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('HTTP ' + res.status + ' for ' + url);
+      writeFileSync(zipPath, Buffer.from(await res.arrayBuffer()));
+    }
+    const { exitCode } = Bun.spawnSync({
+      cmd: ['unzip', '-qo', zipPath], cwd: assetsDir, stdout: 'ignore', stderr: 'inherit',
+    });
+    if (exitCode !== 0) throw new Error('unzip failed for ' + url + '; is the `unzip` CLI available?');
   }
-  // Shell out to the system unzipper (build-time tool, available on macOS/Linux).
-  const { exitCode } = Bun.spawnSync({
-    cmd: ['unzip', '-qo', zipPath], cwd: assetsDir, stdout: 'ignore', stderr: 'inherit',
-  });
-  if (exitCode !== 0) throw new Error('unzip failed; is the `unzip` CLI available?');
   writeFileSync(marker, manifest.sourceVersion);
   return assetsDir;
 }
@@ -134,15 +136,16 @@ function normalizeAwsServiceIcon(svg: string): string {
   // several icons render in one SVG document).
   inner = inner.replace(/<title>[\s\S]*?<\/title>/gi, '');
   inner = inner.replace(/\sid="[^"]*"/g, '');
-  // The official icon is drawn in an 80×80 coordinate space; the renderer
-  // places inner SVG on viewBox 0 0 64 64, so scale 80→64 (=0.8) keeps the
-  // full-bleed colored square and the white glyph centred as AWS draws it.
-  return `<g transform="scale(0.8)">${inner}</g>`;
+  // The official icon is drawn in an 80×80 coordinate space. Place it on the
+  // same 4..60 content box the tech/gcp/azure packs use (translate 4, scale
+  // 0.7 → 80*0.7=56) so AWS tiles align with the other providers instead of
+  // bleeding edge-to-edge to 0..64.
+  return `<g transform="translate(4 4) scale(0.7)">${inner}</g>`;
 }
 
 async function buildAwsPack(manifest: PackManifest): Promise<BuiltIcon[]> {
   const { readdirSync } = await import('node:fs');
-  const assetsDir = await ensureAwsAssets(manifest);
+  const assetsDir = await ensureZipAssets('aws', manifest);
   const all = readdirSync(assetsDir, { recursive: true }) as string[];
   const out: BuiltIcon[] = [];
   for (const spec of manifest.icons) {
@@ -155,6 +158,80 @@ async function buildAwsPack(manifest: PackManifest): Promise<BuiltIcon[]> {
     const svg = await fetchText(`file://${path}`);
     const inner = normalizeAwsServiceIcon(svg);
     out.push({ spec, inner });
+  }
+  return out;
+}
+
+// ---- GCP official product icons -------------------------------------------
+
+/** Inline a GCP icon's CSS class fills and strip the <style>/<defs> so that
+ *  multiple GCP icons in one SVG document don't collide (.st0..stN are reused
+ *  across icons with different colors). Returns the art group only. */
+function normalizeGcpIcon(svg: string): string {
+  const svgOpen = svg.indexOf('<svg');
+  const open = svg.indexOf('>', svgOpen);
+  const close = svg.lastIndexOf('</svg>');
+  let inner = svg.slice(open + 1, close);
+  // class -> fill map from the <style> block (.stN { fill: <color> })
+  const cls: Record<string, string> = {};
+  const styleMatch = inner.match(/<style>([\s\S]*?)<\/style>/i);
+  if (styleMatch) {
+    const re = /\.([A-Za-z0-9_-]+)\s*\{[^}]*?fill:\s*([^;}]+)/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(styleMatch[1]!))) cls[m[1]!] = m[2]!.trim();
+  }
+  inner = inner.replace(/<defs>[\s\S]*?<\/defs>/gi, '');
+  inner = inner.replace(/<style>[\s\S]*?<\/style>/gi, '');
+  inner = inner.replace(/<title>[\s\S]*?<\/title>/gi, '');
+  inner = inner.replace(/<g id="bounding_box">[\s\S]*?<\/g>/gi, '');
+  // inline class="stN" -> fill="<color>"
+  inner = inner.replace(/\sclass="([^"]+)"/g, (_whole, names: string) => {
+    const first = names.split(/\s+/)[0]!;
+    const fill = cls[first];
+    return fill ? ' fill="' + fill + '"' : '';
+  });
+  // 512x512 art with internal padding -> content box 4..60 (scale 56/512).
+  return '<g transform="translate(4 4) scale(0.109375)">' + inner + '</g>';
+}
+
+async function buildGcpPack(manifest: PackManifest): Promise<BuiltIcon[]> {
+  const { readdirSync } = await import('node:fs');
+  const assetsDir = await ensureZipAssets('gcp', manifest);
+  const all = readdirSync(assetsDir, { recursive: true }) as string[];
+  const out: BuiltIcon[] = [];
+  for (const spec of manifest.icons) {
+    const match = all.find((p) => !p.includes('__MACOSX') && p.endsWith(spec.source));
+    if (!match) throw new Error('GCP icon ' + spec.ref + ': ' + spec.source + ' not found under ' + assetsDir);
+    const svg = await fetchText('file://' + join(assetsDir, match));
+    out.push({ spec, inner: normalizeGcpIcon(svg) });
+  }
+  return out;
+}
+
+// ---- Azure official service icons -----------------------------------------
+
+/** Azure icons are 18x18 gradient-filled glyphs with unique UUID gradient
+ *  ids. Embed the inner (defs + paths) as-is, stripping only <title>; scale
+ *  18->56 and center on the 4..60 content box. */
+function normalizeAzureIcon(svg: string): string {
+  const svgOpen = svg.indexOf('<svg');
+  const open = svg.indexOf('>', svgOpen);
+  const close = svg.lastIndexOf('</svg>');
+  let inner = svg.slice(open + 1, close);
+  inner = inner.replace(/<title>[\s\S]*?<\/title>/gi, '');
+  return '<g transform="translate(4 4) scale(3.1111)">' + inner + '</g>';
+}
+
+async function buildAzurePack(manifest: PackManifest): Promise<BuiltIcon[]> {
+  const { readdirSync } = await import('node:fs');
+  const assetsDir = await ensureZipAssets('azure', manifest);
+  const all = readdirSync(assetsDir, { recursive: true }) as string[];
+  const out: BuiltIcon[] = [];
+  for (const spec of manifest.icons) {
+    const match = all.find((p) => !p.includes('__MACOSX') && p.endsWith(spec.source));
+    if (!match) throw new Error('Azure icon ' + spec.ref + ': ' + spec.source + ' not found under ' + assetsDir);
+    const svg = await fetchText('file://' + join(assetsDir, match));
+    out.push({ spec, inner: normalizeAzureIcon(svg) });
   }
   return out;
 }
@@ -213,10 +290,14 @@ function section(title: string, className: string, cells: string): string {
 function contactSheet(
   tech: BuiltIcon[],
   aws: BuiltIcon[],
+  gcp: BuiltIcon[],
+  azure: BuiltIcon[],
   pending: { manifest: PackManifest }[],
 ): string {
   const techCells = tech.map((b) => tile(b.inner, `tech.${b.spec.ref}`)).join('');
   const awsCells = aws.map((b) => tile(b.inner, `aws.${b.spec.ref}`)).join('');
+  const gcpCells = gcp.map((b) => tile(b.inner, `gcp.${b.spec.ref}`)).join('');
+  const azureCells = azure.map((b) => tile(b.inner, `azure.${b.spec.ref}`)).join('');
   const awsPendingCells = AWS_PENDING
     .map((ref) => pendingCell(`aws.${ref}`)).join('');
   const pendSections = pending.map(({ manifest }) => {
@@ -272,6 +353,8 @@ function contactSheet(
   ${section('Tech stack (Simple Icons, CC0-1.0 collection)', 'ready', techCells)}
   ${section('AWS (official Architecture Icons, Q1 2025)', 'ready', awsCells)}
   ${section('AWS — pending (no Arch_*_64 in this release)', 'pending', awsPendingCells)}
+  ${section('Google Cloud (official, 2025 icon system)', 'ready', gcpCells)}
+  ${section('Azure (official Public Service Icons, V23)', 'ready', azureCells)}
   ${pendSections}
 </main>
 <script>
@@ -301,6 +384,16 @@ async function main(): Promise<void> {
   emitPackFile(AWS_MANIFEST, aws, 'AWS_ICONS', 'aws.ts');
   console.log('  emitted engine/icons/packs/aws.ts (' + aws.length + ' icons)');
 
+  console.log('Building GCP pack (official, 2025 icon system)…');
+  const gcp = await buildGcpPack(GCP_MANIFEST);
+  emitPackFile(GCP_MANIFEST, gcp, 'GCP_ICONS', 'gcp.ts');
+  console.log('  emitted engine/icons/packs/gcp.ts (' + gcp.length + ' icons)');
+
+  console.log('Building Azure pack (official Public Service Icons, V23)…');
+  const azure = await buildAzurePack(AZURE_MANIFEST);
+  emitPackFile(AZURE_MANIFEST, azure, 'AZURE_ICONS', 'azure.ts');
+  console.log('  emitted engine/icons/packs/azure.ts (' + azure.length + ' icons)');
+
   const pending = ALL_MANIFESTS
     .filter((m) => m.status === 'pending-assets')
     .map((m) => ({ manifest: m }));
@@ -308,7 +401,7 @@ async function main(): Promise<void> {
     console.log(`Skipping ${manifest.name}: ${manifest.note}`);
   }
 
-  const html = contactSheet(tech, aws, pending);
+  const html = contactSheet(tech, aws, gcp, azure, pending);
   writeFileSync(join(TOOLS_DIR, 'contact-sheet.html'), html);
   console.log('  emitted tools/icons/contact-sheet.html');
 

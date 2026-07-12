@@ -319,6 +319,66 @@ API -> DB: query
 DB -> Prom: export
 Prom -> Graf: query`,
   },
+  {
+    name: 'Architecture — GCP Analytics Pipeline',
+    description: 'Official Google Cloud icons',
+    code: `diagram architecture
+title: GCP Analytics Pipeline
+iconpack gcp
+
+person User
+
+zone gcp-cloud "Google Cloud"
+  zone gcp-project "analytics-prod"
+    gcp.compute-engine "Ingest VM" as Ingest
+    gcp.pubsub "Pub/Sub" as Bus
+    gcp.dataflow "Dataflow" as Flow
+    gcp.bigquery "BigQuery" as BQ
+    gcp.cloud-storage "Landing (GCS)" as GCS
+    gcp.bigtable "Feature Store" as BT
+  end zone
+end zone
+
+User -> Ingest: events
+Ingest -> Bus: publish
+Bus -> Flow: subscribe
+Flow -> BQ: load
+Flow -> GCS: archive
+BQ -> BT: features`,
+  },
+  {
+    name: 'Architecture — Azure Container Platform',
+    description: 'Official Azure icons',
+    code: `diagram architecture
+title: Azure Container Platform
+iconpack azure
+
+person User
+
+zone azure-cloud "Azure"
+  zone resource-group "rg-app"
+    azure.front-door "Front Door" as FD
+    azure.app-service "Web App" as Web
+    azure.api-management "API Mgmt" as APIM
+    zone "vnet"
+      azure.aks "AKS" as AKS
+      azure.load-balancer "Internal LB" as ILB
+    end zone
+    azure.cosmos-db "Cosmos DB" as DB
+    azure.key-vault "Key Vault" as KV
+    azure.monitor "Monitor" as Mon
+  end zone
+end zone
+
+User -> FD: HTTPS
+FD -> Web: route
+FD -> APIM: api
+APIM -> AKS: invoke
+AKS -> ILB: internal
+AKS -> DB: read/write
+AKS -> KV: secrets
+AKS -> Mon: metrics`,
+  },
 ];
 
 export function getExampleByName(name: string): Example | undefined {

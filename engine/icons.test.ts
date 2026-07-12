@@ -62,7 +62,7 @@ describe('icons — parser integration', () => {
   });
 
   test('iconpack unknown → DV3002 warning', () => {
-    const m = parseDiagram('diagram architecture\niconpack azure\nservice A as A');
+    const m = parseDiagram('diagram architecture\niconpack madeup\nservice A as A');
     expect(m.diagnostics.some((d) => d.code === 'DV3002')).toBe(true);
   });
 
@@ -132,6 +132,53 @@ describe('icons — tech pack (hotfix-09)', () => {
   // 21-node multi-start layout here would contend with the arrange runtime-
   // budget test under bun's parallel test runner, so we do not re-render it
   // in this unit suite.
+});
+
+describe('icons — gcp pack (hotfix-09)', () => {
+  test('every gcp ref resolves to the official colored glyph (inlined fills, no <style>)', () => {
+    const REFS = ['compute-engine','gke','cloud-run','cloud-functions','app-engine',
+      'cloud-storage','cloud-sql','spanner','firestore','bigtable','memorystore',
+      'bigquery','dataflow','dataproc','pubsub','cloud-load-balancing','cloud-cdn',
+      'cloud-dns','cloud-armor','vpc','iam','secret-manager','kms','monitoring',
+      'logging','vertex-ai'];
+    for (const ref of REFS) {
+      const svg = resolveIcon('gcp.' + ref);
+      expect(svg, ref).toBeDefined();
+      // class-based fills are inlined (no <style> block, no class= attribute) so
+      // multiple GCP icons don't collide in one document; no nested <svg>.
+      expect(svg!.toLowerCase()).not.toContain('<style');
+      expect(svg!).not.toContain('class=');
+      expect(svg!).not.toContain('<svg');
+    }
+  });
+  test('gcp aliases + iconpack known', () => {
+    expect(resolveIcon('gcp.gcs')).toBe(resolveIcon('gcp.cloud-storage'));
+    const m = parseDiagram('diagram architecture\niconpack gcp\ngcp.bigquery "BQ" as BQ');
+    expect(m.diagnostics.some((d) => d.code === 'DV3002')).toBe(false);
+  });
+});
+
+describe('icons — azure pack (hotfix-09)', () => {
+  test('every azure ref resolves to the official service glyph (no nested <svg>)', () => {
+    const REFS = ['aks','app-service','functions','container-apps','vm','virtual-network',
+      'application-gateway','front-door','load-balancer','api-management','cosmos-db',
+      'sql-database','storage-account','blob-storage','service-bus','event-hubs',
+      'event-grid','key-vault','entra-id','monitor','cache-for-redis','openai'];
+    for (const ref of REFS) {
+      const svg = resolveIcon('azure.' + ref);
+      expect(svg, ref).toBeDefined();
+      // Azure service icons are gradient- or solid-filled glyphs; either way a
+      // path carries the artwork and no nested <svg> leaks into the tile.
+      expect(svg!).toContain('<path');
+      expect(svg!).toMatch(/fill="|url\(#/);
+      expect(svg!).not.toContain('<svg');
+    }
+  });
+  test('azure alias + iconpack known', () => {
+    expect(resolveIcon('azure.cosmos')).toBe(resolveIcon('azure.cosmos-db'));
+    const m = parseDiagram('diagram architecture\niconpack azure\nazure.aks "AKS" as A');
+    expect(m.diagnostics.some((d) => d.code === 'DV3002')).toBe(false);
+  });
 });
 
 describe('zone presets', () => {
