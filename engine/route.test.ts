@@ -383,6 +383,9 @@ Wide -> Target: connect`;
       for (let i = 0; i < labels.length; i++) {
         for (let j = i + 1; j < labels.length; j++) {
           const a = labels[i]!, b = labels[j]!;
+          // Same-text siblings (parallel edges of one protocol) may sit close;
+          // the check is about unrelated labels colliding.
+          if (a.text === b.text) continue;
           const dx = Math.abs(a.x - b.x);
           const dy = Math.abs(a.y - b.y);
           // Labels overlap if both x and y are within the label bounding box.

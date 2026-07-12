@@ -187,7 +187,7 @@ export function renderArchitecture(model: ArchitectureModel, themeName = 'defaul
     // Header text/badge render AFTER the edges (collected here) so a route
     // hugging the top border passes behind the label, not through it; the
     // stroke halo washes the line out around the glyphs.
-    zoneHeaders += `<text x="${labelX}" y="${round(zb.y + 4)}" font-family="${FONT_FAMILY}" font-size="${ZONE_LABEL.size}" font-weight="${ZONE_LABEL.weight}" fill="none" stroke="${theme.background}" stroke-width="3.5" stroke-linejoin="round"${labelItalic}>${esc(zone.label)}</text>`;
+    zoneHeaders += `<text x="${labelX}" y="${round(zb.y + 4)}" font-family="${FONT_FAMILY}" font-size="${ZONE_LABEL.size}" font-weight="${ZONE_LABEL.weight}" fill="none" stroke="${theme.background}" stroke-width="4" stroke-linejoin="round"${labelItalic}>${esc(zone.label)}</text>`;
     zoneHeaders += `<text x="${labelX}" y="${round(zb.y + 4)}" font-family="${FONT_FAMILY}" font-size="${ZONE_LABEL.size}" font-weight="${ZONE_LABEL.weight}" fill="${labelColor}"${labelItalic}>${esc(zone.label)}</text>`;
     if (preset?.badge) {
       const bx = round(zb.x + 8), by = round(zb.y - 12);

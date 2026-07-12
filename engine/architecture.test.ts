@@ -236,6 +236,37 @@ describe('H4 — edge routing quality (repro + every arch-* example)', () => {
       expect(c.layout.routedScore.zoneHits).toBe(0);
     });
 
+    test(`${c.name}: every zone box fits its members at the uniform padding (Hotfix 11)`, () => {
+      // Sides/bottom 20, top 30 (header strip); ±2px for rounding. A larger
+      // measured padding means the box stretched past its content, a smaller
+      // one means an arrowhead has no room to land inside the border.
+      const SIDE = 20, TOP = 30, BOTTOM = 20, TOL = 2;
+      for (const zone of c.model.zones) {
+        const zb = c.layout.zoneBoxes.get(zone.id);
+        if (!zb) continue;
+        const items: Array<{ x: number; y: number; w: number; h: number }> = [];
+        for (const n of c.model.nodes) {
+          if (n.zoneId !== zone.id) continue;
+          const r = c.layout.nodeRects.get(n.id);
+          if (r) items.push(shapeBBox(n.kind, r));
+        }
+        for (const child of c.model.zones) {
+          if (child.parentId !== zone.id) continue;
+          const cb = c.layout.zoneBoxes.get(child.id);
+          if (cb) items.push(cb);
+        }
+        if (items.length === 0) continue;
+        const minX = Math.min(...items.map((r) => r.x));
+        const minY = Math.min(...items.map((r) => r.y));
+        const maxX = Math.max(...items.map((r) => r.x + r.w));
+        const maxY = Math.max(...items.map((r) => r.y + r.h));
+        expect(Math.abs(minX - zb.x - SIDE)).toBeLessThanOrEqual(TOL);
+        expect(Math.abs(zb.x + zb.w - maxX - SIDE)).toBeLessThanOrEqual(TOL);
+        expect(Math.abs(minY - zb.y - TOP)).toBeLessThanOrEqual(TOL);
+        expect(Math.abs(zb.y + zb.h - maxY - BOTTOM)).toBeLessThanOrEqual(TOL);
+      }
+    });
+
     test(`${c.name}: no node side has two edges attached at the same point`, () => {
       const seen = new Map<string, Set<string>>();
       const key = (x: number, y: number) => `${Math.round(x)},${Math.round(y)}`;

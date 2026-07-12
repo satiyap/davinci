@@ -177,8 +177,8 @@ export function planEdges(
   const setCLo = (r: Rect, v: number) => { if (LR) r.y = v; else r.x = v; };
   const setCHi = (r: Rect, v: number) => { if (LR) r.h = v - r.y; else r.w = v - r.x; };
   // Zone padding on the cross axis (LR: 30px label strip on top, 16 bottom).
-  const zonePadCLo = LR ? 30 : 16;
-  const zonePadCHi = 16;
+  const zonePadCLo = LR ? 30 : 20; // Hotfix 11 F2
+  const zonePadCHi = 20;
   const mkPt = (main: number, cross: number): Pt => (LR ? { x: main, y: cross } : { x: cross, y: main });
   const ptMain = (p: Pt) => (LR ? p.x : p.y);
   const ptCross = (p: Pt) => (LR ? p.y : p.x);
@@ -401,7 +401,41 @@ export function planEdges(
 
   const inflate = (n: PlacedNode) => n.clearance ?? 0;
 
+  // ── Hotfix 11 F1: zone boxes must fit their contents ────────────────────────
+  //    Growth ops shift zone edges by prefix sums that are independent of the
+  //    zone's members: an op past all content stretches empty space into the
+  //    box, an op between content and border eats the fitted padding. Capture
+  //    each zone's membership and fitted per-side padding on entry, and re-fit
+  //    every box (innermost first) before carriers are derived from it.
+  interface ZoneFit { zone: ZoneRect; items: Rect[]; padMLo: number; padMHi: number; padCLo: number; padCHi: number; }
+  const zoneFits: ZoneFit[] = [...zones]
+    .sort((a, b) => a.w * a.h - b.w * b.h || a.id.localeCompare(b.id))
+    .map((zone) => {
+      const inner = zones.filter((o) => o !== zone && zoneContainsRect(zone, o));
+      const direct = nodes.filter((n) => zoneContainsRect(zone, n)
+        && !inner.some((iz) => zoneContainsRect(iz, n)));
+      const items: Rect[] = [...direct, ...inner];
+      if (items.length === 0) return { zone, items, padMLo: 0, padMHi: 0, padCLo: 0, padCHi: 0 };
+      return {
+        zone, items,
+        padMLo: Math.min(...items.map(mLo)) - mLo(zone),
+        padMHi: mHi(zone) - Math.max(...items.map(mHi)),
+        padCLo: Math.min(...items.map(cLo)) - cLo(zone),
+        padCHi: cHi(zone) - Math.max(...items.map(cHi)),
+      };
+    });
+  const refitZones = () => {
+    for (const f of zoneFits) {
+      if (f.items.length === 0) continue;
+      setMLo(f.zone, Math.min(...f.items.map(mLo)) - f.padMLo);
+      setMHi(f.zone, Math.max(...f.items.map(mHi)) + f.padMHi);
+      setCLo(f.zone, Math.min(...f.items.map(cLo)) - f.padCLo);
+      setCHi(f.zone, Math.max(...f.items.map(cHi)) + f.padCHi);
+    }
+  };
+
   const rebuildCarriers = () => {
+    refitZones();
     const mIvs = nodes.map((n) => ({ id: n.id, lo: mLo(n) - inflate(n), hi: mHi(n) + inflate(n) }));
     const cIvs = nodes.map((n) => ({ id: n.id, lo: cLo(n) - inflate(n), hi: cHi(n) + inflate(n) }));
     const mb = mergeIntervals(mIvs);

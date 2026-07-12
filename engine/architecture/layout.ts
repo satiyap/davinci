@@ -165,7 +165,7 @@ export function layoutArchitecture(model: ArchitectureModel): ArchitectureLayout
   // the cost of running them for all twelve candidates.
   const scored = plans.map((plan) => ({ plan, layout: layoutArchitectureCandidate(model, plan, false) }));
   scored.sort((a, b) => compareRoutedScore(a.layout.routedScore, b.layout.routedScore));
-  const finalists = scored.slice(0, 2).map(({ plan }) => layoutArchitectureCandidate(model, plan, true));
+  const finalists = scored.slice(0, 3).map(({ plan }) => layoutArchitectureCandidate(model, plan, true));
   const candidates = [...finalists, ...scored.map(({ layout }) => layout)];
   candidates.sort((a, b) => compareRoutedScore(a.routedScore, b.routedScore));
   return candidates[0]!;
@@ -196,7 +196,7 @@ export function layoutArchitectureCandidate(
     return k === 'person' || k === 'actor' ? 16 : 0;
   };
 
-  const PADDING_SIDE = 16, PADDING_TOP = 30, PADDING_BOTTOM = 16;
+  const PADDING_SIDE = 20, PADDING_TOP = 30, PADDING_BOTTOM = 20; // Hotfix 11 F2: room for a landing arrowhead on every side
   // Hotfix 07 — every zone's header (label, plus badge when the preset has
   // one) straddles its top border: the badge protrudes 12px above the line,
   // a bare label ~7px. Headers hold no interior content anymore, so the
@@ -630,7 +630,20 @@ export function layoutArchitectureCandidate(
         nodeRects, zoneBoxes, edgeRoutes: routes,
       } as ArchitectureLayout);
     };
-    const candidateNodes = nodes.filter((n) => !n.zoneId && (degree.get(n.id) ?? 0) <= 2);
+    // Hotfix 11 F3 — contained leaves participate too: a store inside a zone
+    // must be able to slide to meet its lane, or the landing keeps a jog no
+    // routing pass can remove. Contained moves are bounded to the node's own
+    // zone box minus the fitted padding (checked per target below).
+    const candidateNodes = nodes.filter((n) => (degree.get(n.id) ?? 0) <= 2);
+    const ownZonePadOk = (n: ArchNode, next: { x: number; y: number; w: number; h: number }): boolean => {
+      if (!n.zoneId) return true;
+      const zb = zoneBoxes.get(n.zoneId);
+      if (!zb) return true;
+      return next.x >= zb.x + PADDING_SIDE - 0.01
+        && next.x + next.w <= zb.x + zb.w - PADDING_SIDE + 0.01
+        && next.y >= zb.y + PADDING_TOP - 0.01
+        && next.y + next.h <= zb.y + zb.h - PADDING_BOTTOM + 0.01;
+    };
     let bestScore = geometryScore(edgeRoutes);
     for (const n of candidateNodes) {
       const rect = nodeRects.get(n.id);
@@ -696,6 +709,7 @@ export function layoutArchitectureCandidate(
       for (const target of [...targets].sort((a, b) => Math.abs(a - original) - Math.abs(b - original))) {
         const delta = target - cur;
         if (Math.abs(delta) < 0.5 || Math.abs(target - original) > 96) continue;
+        if (!ownZonePadOk(n, direction === 'LR' ? { ...rect, y: target } : { ...rect, x: target })) continue;
         // Plan the move together with any free-floating neighbours (no edges,
         // outside every zone) it would crowd — a stacked orphan rides along by
         // the same delta instead of blocking e.g. a lone-arrow centering.
@@ -922,6 +936,42 @@ export function layoutArchitectureCandidate(
     decollideLabels(edgeRoutes);
   }
 
+  // Hotfix 11 F1 (layout side) — the tidy passes above move nodes after the
+  // planner's last zone fit; re-fit every box (innermost first) so borders sit
+  // at the uniform padding from real content on all four sides.
+  {
+    const byDepthDesc = [...zones].sort((a, b) => {
+      const depth = (z: typeof a): number => {
+        let d = 0, cur = z.parentId;
+        while (cur) { d++; cur = zoneMap.get(cur)?.parentId; }
+        return d;
+      };
+      return depth(b) - depth(a);
+    });
+    for (const z of byDepthDesc) {
+      const zb = zoneBoxes.get(z.id);
+      if (!zb) continue;
+      const items: Array<{ x: number; y: number; w: number; h: number }> = [];
+      for (const n of nodes) if (n.zoneId === z.id) {
+        const r = nodeRects.get(n.id);
+        if (r) items.push(shapeBBox(n.kind, r));
+      }
+      for (const c of zones) if (c.parentId === z.id) {
+        const cb = zoneBoxes.get(c.id);
+        if (cb) items.push(cb);
+      }
+      if (items.length === 0) continue;
+      const minX = Math.min(...items.map((r) => r.x));
+      const minY = Math.min(...items.map((r) => r.y));
+      const maxX = Math.max(...items.map((r) => r.x + r.w));
+      const maxY = Math.max(...items.map((r) => r.y + r.h));
+      zb.x = minX - PADDING_SIDE;
+      zb.y = minY - PADDING_TOP;
+      zb.w = maxX - minX + PADDING_SIDE * 2;
+      zb.h = maxY - minY + PADDING_TOP + PADDING_BOTTOM;
+    }
+  }
+
   // 6. Canvas trim (H5.3). Compute the true content bounding box over nodes,
   // zones, edge routes and edge labels, then shift everything to a fixed margin
   // and size the canvas to content + margins. Edge detours (H4) can push a few
@@ -1000,6 +1050,9 @@ export const ZONE_LANE_GAP = 32;
 export interface RoutedScore {
   nodeHits: number;
   zoneHits: number;
+  /** Segments passing within 8px of a non-endpoint node box — a graze reads
+   *  as a hit (Hotfix 11). */
+  nodeMargin: number;
   overlaps: number;
   crossings: number;
   bends: number;
@@ -1015,6 +1068,7 @@ export interface RoutedScore {
 function compareRoutedScore(a: RoutedScore, b: RoutedScore): number {
   return a.nodeHits - b.nodeHits
     || a.zoneHits - b.zoneHits
+    || a.nodeMargin - b.nodeMargin
     || a.overlaps - b.overlaps
     || a.crossings - b.crossings
     || a.bends - b.bends
@@ -1032,7 +1086,7 @@ function compareRoutedScore(a: RoutedScore, b: RoutedScore): number {
 function scoreRoutedLayout(layout: ArchitectureLayout): RoutedScore {
   interface Seg { edge: number; a: Pt; b: Pt; vert: boolean; }
   const segs: Seg[] = [];
-  let bends = 0, length = 0, nodeHits = 0, zoneHits = 0, zoneMargin = 0;
+  let bends = 0, length = 0, nodeHits = 0, zoneHits = 0, zoneMargin = 0, nodeMargin = 0;
   const zoneList = [...layout.zoneBoxes.values()];
   const rectInZone = (r: ArchNodeRect | undefined, z: ArchZoneBox): boolean =>
     !!r && r.x >= z.x - 0.01 && r.x + r.w <= z.x + z.w + 0.01
@@ -1051,7 +1105,10 @@ function scoreRoutedLayout(layout: ArchitectureLayout): RoutedScore {
       for (const r of layout.nodeRects.values()) {
         if (r.id === route.edge.from || r.id === route.edge.to) continue;
         if (hiX > r.x + 0.5 && loX < r.x + r.w - 0.5
-          && hiY > r.y + 0.5 && loY < r.y + r.h - 0.5) nodeHits++;
+          && hiY > r.y + 0.5 && loY < r.y + r.h - 0.5) { nodeHits++; continue; }
+        const M = 8;
+        if (hiX > r.x - M + 1 && loX < r.x + r.w + M - 1
+          && hiY > r.y - M + 1 && loY < r.y + r.h + M - 1) nodeMargin++;
       }
       for (const z of forbidden) {
         if (hiX > z.x + 0.5 && loX < z.x + z.w - 0.5
@@ -1132,7 +1189,7 @@ function scoreRoutedLayout(layout: ArchitectureLayout): RoutedScore {
       if (insideV && insideH) crossings++;
     }
   }
-  return { nodeHits, zoneHits, overlaps, crossings, bends, zoneMargin, offCenter, length: Math.round(length), area: layout.width * layout.height };
+  return { nodeHits, zoneHits, nodeMargin, overlaps, crossings, bends, zoneMargin, offCenter, length: Math.round(length), area: layout.width * layout.height };
 }
 
 function getThemeLayers(themeName?: string): Record<string, LayerStyle> {
