@@ -16,7 +16,7 @@
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import {
-  TECH_MANIFEST, AWS_MANIFEST, AWS_PENDING, GCP_MANIFEST, AZURE_MANIFEST, SI_BASE, ALL_MANIFESTS,
+  TECH_MANIFEST, AWS_MANIFEST, AWS_ALIASES, GCP_MANIFEST, AZURE_MANIFEST, SI_BASE, ALL_MANIFESTS,
   type PackManifest, type IconSpec,
 } from './manifest.ts';
 
@@ -101,9 +101,17 @@ async function buildTechPack(manifest: PackManifest): Promise<BuiltIcon[]> {
  *  Each pinned zip is fetched the first time (gitignored — only the generated
  *  pack is committed) and extracted with the system `unzip` CLI. */
 async function ensureZipAssets(pack: string, manifest: PackManifest): Promise<string> {
+  const { readdirSync } = await import('node:fs');
   const assetsDir = join(TOOLS_DIR, 'assets', pack);
   const marker = join(assetsDir, manifest.sourceVersion.replace(/[^A-Za-z0-9]/g, '_'));
   if (existsSync(marker)) return assetsDir;
+  // If the vendor tree was already extracted (e.g. dropped in manually), use it
+  // as-is rather than re-downloading — the pinned URL can rotate per release.
+  if (existsSync(assetsDir)
+      && readdirSync(assetsDir).some((n) => /Icons/i.test(n))) {
+    writeFileSync(marker, manifest.sourceVersion);
+    return assetsDir;
+  }
   mkdirSync(assetsDir, { recursive: true });
   const urls = [manifest.sourceUrl, ...(manifest.extraSourceUrls ?? [])];
   for (let i = 0; i < urls.length; i++) {
@@ -132,32 +140,53 @@ function normalizeAwsServiceIcon(svg: string): string {
   const open = svg.indexOf('>', svgOpen);
   const close = svg.lastIndexOf('</svg>');
   let inner = svg.slice(open + 1, close);
-  // Strip <title>…</title> and id="…" (avoid document-wide id collisions when
-  // several icons render in one SVG document).
   inner = inner.replace(/<title>[\s\S]*?<\/title>/gi, '');
   inner = inner.replace(/\sid="[^"]*"/g, '');
-  // The official icon is drawn in an 80×80 coordinate space. Place it on the
-  // same 4..60 content box the tech/gcp/azure packs use (translate 4, scale
-  // 0.7 → 80*0.7=56) so AWS tiles align with the other providers instead of
-  // bleeding edge-to-edge to 0..64.
+  // The colored category square gets its fill from a parent <g fill="#..">,
+  // which some SVG renderers do not cascade through the wrapping <g>/transform
+  // — the square then renders transparent and only the white glyph shows. Push
+  // that fill onto the background <rect> explicitly.
+  inner = inner.replace(
+    /<g fill="(#[0-9A-Fa-f]{3,8})">\s*<rect([^>]*?)\/?>(\s*<\/rect>)?\s*<\/g>/g,
+    (_m, color: string, attrs: string) => {
+      const a = attrs.replace(/\sfill="[^"]*"/g, '');
+      return `<rect${a} fill="${color}"/>`;
+    });
+  // Draw on the shared 4..60 content box (translate 4, scale 0.7 → 80*0.7=56)
+  // so AWS tiles align with the tech/gcp/azure packs instead of bleeding 0..64.
   return `<g transform="translate(4 4) scale(0.7)">${inner}</g>`;
+}
+
+/** Derive a davinci ref from an AWS service-icon file name, e.g.
+ *  Arch_Amazon-Simple-Notification-Service_64.svg -> simple-notification-service. */
+function awsRefFromFile(base: string): string {
+  return base
+    .replace(/\.svg$/i, '')
+    .replace(/^Arch_/, '')
+    .replace(/_64$/, '')
+    .replace(/^(Amazon|AWS)-/, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
 }
 
 async function buildAwsPack(manifest: PackManifest): Promise<BuiltIcon[]> {
   const { readdirSync } = await import('node:fs');
   const assetsDir = await ensureZipAssets('aws', manifest);
-  const all = readdirSync(assetsDir, { recursive: true }) as string[];
+  const all = (readdirSync(assetsDir, { recursive: true }) as string[])
+    .filter((p) => !p.includes('__MACOSX') && /Service-Icons/.test(p) && /[\\/]64[\\/]/.test(p) && p.endsWith('.svg'));
+  const byRef = new Map<string, string>();
+  for (const p of all) {
+    const base = p.split(/[\\/]/).pop()!;
+    byRef.set(awsRefFromFile(base), p);
+  }
   const out: BuiltIcon[] = [];
-  for (const spec of manifest.icons) {
-    const matches = all
-      .filter((p) => !p.includes('__MACOSX') && p.endsWith(`${spec.source}.svg`) && p.includes('/64/'));
-    if (matches.length === 0) {
-      throw new Error(`AWS icon ${spec.ref}: ${spec.source}.svg (64) not found under ${assetsDir}`);
-    }
-    const path = join(assetsDir, matches[0]!);
-    const svg = await fetchText(`file://${path}`);
-    const inner = normalizeAwsServiceIcon(svg);
-    out.push({ spec, inner });
+  for (const [ref, rel] of [...byRef].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const svg = await fetchText('file://' + join(assetsDir, rel));
+    out.push({
+      spec: { ref, source: rel.split(/[\\/]/).pop()!, brand: '#232F3E', license: 'vendor-terms' },
+      inner: normalizeAwsServiceIcon(svg),
+    });
   }
   return out;
 }
@@ -298,8 +327,6 @@ function contactSheet(
   const awsCells = aws.map((b) => tile(b.inner, `aws.${b.spec.ref}`)).join('');
   const gcpCells = gcp.map((b) => tile(b.inner, `gcp.${b.spec.ref}`)).join('');
   const azureCells = azure.map((b) => tile(b.inner, `azure.${b.spec.ref}`)).join('');
-  const awsPendingCells = AWS_PENDING
-    .map((ref) => pendingCell(`aws.${ref}`)).join('');
   const pendSections = pending.map(({ manifest }) => {
     const cells = manifest.icons
       .map((i) => pendingCell(`${manifest.name}.${i.ref}`)).join('');
@@ -352,7 +379,6 @@ function contactSheet(
   <div class="controls"><button id="theme">switch to dark</button></div>
   ${section('Tech stack (Simple Icons, CC0-1.0 collection)', 'ready', techCells)}
   ${section('AWS (official Architecture Icons, Q1 2025)', 'ready', awsCells)}
-  ${section('AWS — pending (no Arch_*_64 in this release)', 'pending', awsPendingCells)}
   ${section('Google Cloud (official, 2025 icon system)', 'ready', gcpCells)}
   ${section('Azure (official Public Service Icons, V23)', 'ready', azureCells)}
   ${pendSections}
