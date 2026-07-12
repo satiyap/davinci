@@ -7,6 +7,7 @@ import { layoutWorkflow } from './workflow/layout.ts';
 import { parseArchitecture } from './architecture/parser.ts';
 import { layoutArchitecture } from './architecture/layout.ts';
 import { detectBackEdges } from './graph/dag.ts';
+import type { Pt } from './graph/route.ts';
 import { arrange, type ArrangeItem, type ArrangeEdge, type ArrangeConstraints } from './graph/arrange.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -16,6 +17,17 @@ const bench = (name: string) => readFileSync(join(examplesDir, name), 'utf-8');
 const repro = (name: string) => readFileSync(join(reproDir, name), 'utf-8');
 
 const emptyC: ArrangeConstraints = { sameRank: [], before: [], order: [], align: [] };
+
+// The OTT layout is deterministic and expensive; compute it once and let
+// every assertion read the shared result.
+let ottMemo: { m: ReturnType<typeof parseArchitecture>; L: ReturnType<typeof layoutArchitecture> } | undefined;
+const ottLayout = () => {
+  if (!ottMemo) {
+    const m = parseArchitecture(repro('ott-streaming.dsl').replace(/^diagram architecture\n/, ''));
+    ottMemo = { m, L: layoutArchitecture(m) };
+  }
+  return ottMemo;
+};
 
 describe('H2 — cycle breaking uses declaration-order DFS roots', () => {
   test('OTT top-level cycle breaks at CDN->Viewer, not Edge->Core', () => {
@@ -38,8 +50,7 @@ describe('H2 — cycle breaking uses declaration-order DFS roots', () => {
   });
 
   test('OTT repro renders zones in Client < Edge < Core x-order', () => {
-    const m = parseArchitecture(repro('ott-streaming.dsl').replace(/^diagram architecture\n/, ''));
-    const L = layoutArchitecture(m);
+    const { m, L } = ottLayout();
     const zoneX = (label: string) => {
       for (const z of m.zones) if (z.label === label) return L.zoneBoxes.get(z.id)?.x ?? NaN;
       return NaN;
@@ -49,22 +60,63 @@ describe('H2 — cycle breaking uses declaration-order DFS roots', () => {
   });
 
   test('OTT tidy scores the final routed geometry', () => {
-    const m = parseArchitecture(repro('ott-streaming.dsl').replace(/^diagram architecture\n/, ''));
-    const L = layoutArchitecture(m);
+    const { m, L } = ottLayout();
     expect(Number.isFinite(L.routedScore.crossings)).toBe(true);
     expect(Number.isFinite(L.routedScore.length)).toBe(true);
     expect(L.routedScore.nodeHits).toBe(0);
     // V6 — no edge may pass through a zone that contains neither endpoint.
     expect(L.routedScore.zoneHits).toBe(0);
     expect(L.routedScore.overlaps).toBe(0);
-    // Regression baseline before crossing-aware tracks/ports was 28; zone
-    // legality (V6) trades a couple of crossings for zoneHits = 0.
-    expect(L.routedScore.crossings).toBeLessThanOrEqual(16);
+    // Regression baseline before crossing-aware tracks/ports was 28; the
+    // coordinated pair swap + junction-ordered port fans (V6.2) brought the
+    // tidy result to 9, and scored sibling swaps (V6.3) to 5.
+    expect(L.routedScore.crossings).toBeLessThanOrEqual(6);
+  });
+
+  // V6.2 regressions — sibling edges from one node side must nest, not cross:
+  // swapping their ports/tracks pairwise removes these crossings, and the
+  // planner is expected to find that.
+  const crossingsBetween = (a: Pt[], b: Pt[]): number => {
+    interface Seg { vert: boolean; track: number; lo: number; hi: number; }
+    const segs = (pts: Pt[]): Seg[] => {
+      const out: Seg[] = [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p = pts[i]!, q = pts[i + 1]!;
+        const vert = Math.abs(p.x - q.x) < 0.25;
+        out.push({
+          vert, track: vert ? p.x : p.y,
+          lo: vert ? Math.min(p.y, q.y) : Math.min(p.x, q.x),
+          hi: vert ? Math.max(p.y, q.y) : Math.max(p.x, q.x),
+        });
+      }
+      return out;
+    };
+    let count = 0;
+    for (const s of segs(a)) for (const t of segs(b)) {
+      if (s.vert === t.vert) continue;
+      const v = s.vert ? s : t, h = s.vert ? t : s;
+      if (h.track > v.lo + 0.5 && h.track < v.hi - 0.5
+        && v.track > h.lo + 0.5 && v.track < h.hi - 0.5) count++;
+    }
+    return count;
+  };
+
+  test('OTT sibling fans nest without crossing each other (V6.2)', () => {
+    const { m, L } = ottLayout();
+    const routeOf = (from: string, to: string) =>
+      L.edgeRoutes.find((r) => r.edge.from === from && r.edge.to === to)!.points;
+    // API Gateway's fan into Core Services: swapping ports/tracks pairwise
+    // must leave the three routes nested.
+    expect(crossingsBetween(routeOf('GW', 'Catalog'), routeOf('GW', 'Billing'))).toBe(0);
+    expect(crossingsBetween(routeOf('GW', 'Playback'), routeOf('GW', 'Billing'))).toBe(0);
+    expect(crossingsBetween(routeOf('GW', 'Playback'), routeOf('GW', 'Catalog'))).toBe(0);
+    // Transcoder's departures: rendition heads for the top corridor and must
+    // leave above the straight frame edge, not across it.
+    expect(crossingsBetween(routeOf('Transcoder', 'Media'), routeOf('Transcoder', 'Thumb'))).toBe(0);
   });
 
   test('OTT long feedback edge uses a perimeter corridor', () => {
-    const m = parseArchitecture(repro('ott-streaming.dsl').replace(/^diagram architecture\n/, ''));
-    const L = layoutArchitecture(m);
+    const { m, L } = ottLayout();
     const route = L.edgeRoutes.find((r) => r.edge.from === 'CDN' && r.edge.to === 'Viewer');
     expect(route).toBeDefined();
     const minZoneY = Math.min(...[...L.zoneBoxes.values()].map((z) => z.y));
@@ -81,8 +133,7 @@ describe('H2 — cycle breaking uses declaration-order DFS roots', () => {
   test('OTT routes Playback -> CDN around the Data Stores zone (V6)', () => {
     // A straight Playback -> CDN would cut through Data Stores, which contains
     // neither endpoint; zone legality forces the route around it instead.
-    const m = parseArchitecture(repro('ott-streaming.dsl').replace(/^diagram architecture\n/, ''));
-    const L = layoutArchitecture(m);
+    const { m, L } = ottLayout();
     const route = L.edgeRoutes.find((r) => r.edge.from === 'Playback' && r.edge.to === 'CDN');
     expect(route).toBeDefined();
     const dataId = m.zones.find((z) => z.label === 'Data Stores')!.id;
@@ -101,16 +152,14 @@ describe('H2 — cycle breaking uses declaration-order DFS roots', () => {
     // With PORT_PITCH 16 the gateway's fanned right side can push the verify
     // port past the snap range, so a one-carrier Z (4 points) is as good as it
     // gets; anything longer means the edge got misrouted through a highway.
-    const m = parseArchitecture(repro('ott-streaming.dsl').replace(/^diagram architecture\n/, ''));
-    const L = layoutArchitecture(m);
+    const { m, L } = ottLayout();
     const route = L.edgeRoutes.find((r) => r.edge.from === 'GW' && r.edge.to === 'Auth');
     expect(route).toBeDefined();
     expect(route!.points.length).toBeLessThanOrEqual(4);
   });
 
   test('OTT keeps external nodes clear of root-zone boundaries', () => {
-    const m = parseArchitecture(repro('ott-streaming.dsl').replace(/^diagram architecture\n/, ''));
-    const L = layoutArchitecture(m);
+    const { m, L } = ottLayout();
     const cdn = L.nodeRects.get('CDN')!;
     const coreId = m.zones.find((z) => z.label === 'Core Services')!.id;
     const core = L.zoneBoxes.get(coreId)!;
@@ -118,8 +167,7 @@ describe('H2 — cycle breaking uses declaration-order DFS roots', () => {
   });
 
   test('OTT keeps a full flow-axis gap between adjacent root zones', () => {
-    const m = parseArchitecture(repro('ott-streaming.dsl').replace(/^diagram architecture\n/, ''));
-    const L = layoutArchitecture(m);
+    const { m, L } = ottLayout();
     const box = (label: string) => L.zoneBoxes.get(m.zones.find((z) => z.label === label)!.id)!;
     const edge = box('Edge & Delivery'), core = box('Core Services');
     expect(core.x - (edge.x + edge.w)).toBeGreaterThanOrEqual(40);
@@ -152,8 +200,7 @@ describe('H3 — source tightening pulls pure sources toward consumers', () => {
   });
 
   test('OTT: Media Processing is adjacent to Core Services (rank-1)', () => {
-    const m = parseArchitecture(repro('ott-streaming.dsl').replace(/^diagram architecture\n/, ''));
-    const L = layoutArchitecture(m);
+    const { m, L } = ottLayout();
     const zoneX = (label: string) => {
       for (const z of m.zones) if (z.label === label) return L.zoneBoxes.get(z.id)?.x ?? NaN;
       return NaN;
@@ -174,8 +221,7 @@ describe('H3 — source tightening pulls pure sources toward consumers', () => {
   });
 
   test('OTT: total edgeLength is finite and bounded (tightening applied)', () => {
-    const m = parseArchitecture(repro('ott-streaming.dsl').replace(/^diagram architecture\n/, ''));
-    const L = layoutArchitecture(m);
+    const { m, L } = ottLayout();
     expect(Number.isFinite(L.metrics.edgeLength)).toBe(true);
   });
 });

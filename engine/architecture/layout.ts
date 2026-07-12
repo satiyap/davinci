@@ -158,7 +158,15 @@ export function layoutArchitecture(model: ArchitectureModel): ArchitectureLayout
     plans.push((container) => seeds[(containerHash(container) + offset) % seeds.length]!);
     plans.push((container) => seeds[(containerHash(container) * 3 + offset) % seeds.length]!);
   }
-  const candidates = plans.map((plan) => layoutArchitectureCandidate(model, plan));
+  // Two rounds: every seed runs without the expensive sibling-swap pass, then
+  // the top plans are recomputed with it. Sibling swaps repair placement-level
+  // inversions the routing passes cannot reach, and applying them to the best
+  // couple of arrangements captures nearly all of the benefit at a fraction of
+  // the cost of running them for all twelve candidates.
+  const scored = plans.map((plan) => ({ plan, layout: layoutArchitectureCandidate(model, plan, false) }));
+  scored.sort((a, b) => compareRoutedScore(a.layout.routedScore, b.layout.routedScore));
+  const finalists = scored.slice(0, 2).map(({ plan }) => layoutArchitectureCandidate(model, plan, true));
+  const candidates = [...finalists, ...scored.map(({ layout }) => layout)];
   candidates.sort((a, b) => compareRoutedScore(a.routedScore, b.routedScore));
   return candidates[0]!;
 }
@@ -172,7 +180,11 @@ function containerHash(container: string | undefined): number {
   return h;
 }
 
-export function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSeed: ArrangeSeedPlan): ArchitectureLayout {
+export function layoutArchitectureCandidate(
+  model: ArchitectureModel,
+  arrangeSeed: ArrangeSeedPlan,
+  siblingSwaps = true,
+): ArchitectureLayout {
   const { nodes, edges, zones, hints, direction, title } = model;
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const zoneMap = new Map(zones.map((z) => [z.id, z]));
@@ -508,6 +520,88 @@ export function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSee
       edges, nodeRects, zoneBoxes, nodeMap, direction,
       (hints.quality ?? 'tidy') === 'tidy',
     );
+  }
+
+  // V6.3 — sibling swap. Containers arrange their children from sibling-pair
+  // edges only (see layoutContainer), so a stack of leaf stores is placed
+  // blind to its external neighbours and can come out inverted — forcing
+  // crossings no routing pass can undo. For sibling pairs whose incident
+  // routes cross, swap the two components, fully reroute, and keep the swap
+  // when the routed score improves. A tidy reroute per candidate pair is
+  // expensive, so the multi-start only enables this for its top candidates.
+  if (siblingSwaps && (hints.quality ?? 'tidy') === 'tidy') {
+    const routedCross = (a: Pt[], b: Pt[]): number => {
+      let count = 0;
+      for (let i = 0; i < a.length - 1; i++) {
+        for (let j = 0; j < b.length - 1; j++) {
+          const p = a[i]!, q = a[i + 1]!, r = b[j]!, s = b[j + 1]!;
+          const aVert = Math.abs(p.x - q.x) < 0.25, bVert = Math.abs(r.x - s.x) < 0.25;
+          if (aVert === bVert) continue;
+          const v0 = aVert ? p : r, v1 = aVert ? q : s;
+          const h0 = aVert ? r : p, h1 = aVert ? s : q;
+          if (h0.y > Math.min(v0.y, v1.y) + 0.5 && h0.y < Math.max(v0.y, v1.y) - 0.5
+            && v0.x > Math.min(h0.x, h1.x) + 0.5 && v0.x < Math.max(h0.x, h1.x) - 0.5) count++;
+        }
+      }
+      return count;
+    };
+    const scoreOf = (routes: ArchEdgeRoute[]): RoutedScore => scoreRoutedLayout({
+      width: 0, height: 0, nodeRects, zoneBoxes, edgeRoutes: routes,
+    } as ArchitectureLayout);
+    const snapshot = () => new Map([
+      ...[...nodeRects.values()].map((r) => [`n:${r.id}`, { ...r }] as const),
+      ...[...zoneBoxes.values()].map((z) => [`z:${z.id}`, { ...z }] as const),
+    ]);
+    const restore = (snap: ReturnType<typeof snapshot>) => {
+      for (const r of nodeRects.values()) Object.assign(r, snap.get(`n:${r.id}`));
+      for (const z of zoneBoxes.values()) Object.assign(z, snap.get(`z:${z.id}`));
+    };
+    // Each evaluation is a full tidy reroute; cap them so dense graphs with
+    // many crossing pairs stay bounded, and spend the budget on the most
+    // entangled pairs first.
+    let swapBudget = 8;
+    for (let pass = 0; pass < 3 && swapBudget > 0; pass++) {
+      let improved = false;
+      let bestScore = scoreOf(edgeRoutes);
+      const siblings = nodes.filter((n) => nodeRects.has(n.id));
+      const routesOf = (id: string) => edgeRoutes
+        .filter((r) => r.edge.from === id || r.edge.to === id);
+      const pairs: Array<{ a: ArchNode; b: ArchNode; crossings: number }> = [];
+      for (let i = 0; i < siblings.length; i++) {
+        for (let j = i + 1; j < siblings.length; j++) {
+          const a = siblings[i]!, b = siblings[j]!;
+          if (a.zoneId !== b.zoneId) continue;
+          let crossings = 0;
+          for (const rA of routesOf(a.id)) {
+            for (const rB of routesOf(b.id)) {
+              if (rA !== rB) crossings += routedCross(rA.points, rB.points);
+            }
+          }
+          if (crossings > 0) pairs.push({ a, b, crossings });
+        }
+      }
+      pairs.sort((p, q) => q.crossings - p.crossings);
+      for (const { a, b } of pairs) {
+        if (swapBudget <= 0) break;
+        swapBudget--;
+        const ra = nodeRects.get(a.id)!, rb = nodeRects.get(b.id)!;
+        const snap = snapshot();
+        // Swap the two rects' positions (center-aligned in the freed slot).
+        const ax = ra.x, ay = ra.y, bx = rb.x, by = rb.y;
+        ra.x = bx + (rb.w - ra.w) / 2; ra.y = by + (rb.h - ra.h) / 2;
+        rb.x = ax + (ra.w - rb.w) / 2; rb.y = ay + (ra.h - rb.h) / 2;
+        const candidate = routeArchEdges(edges, nodeRects, zoneBoxes, nodeMap, direction, true);
+        const score = scoreOf(candidate);
+        if (compareRoutedScore(score, bestScore) < 0) {
+          edgeRoutes = candidate;
+          bestScore = score;
+          improved = true;
+        } else {
+          restore(snap);
+        }
+      }
+      if (!improved) break;
+    }
   }
 
   // Tidy alignment-target search. Track/port swaps optimize a fixed node

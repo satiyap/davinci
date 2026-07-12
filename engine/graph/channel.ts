@@ -681,7 +681,15 @@ export function planEdges(
       let g = groups.get(key);
       if (!g) { g = { node, side: ep.side, members: [], slide: 0, locked: false }; groups.set(key, g); }
       const vert = isVertSide(ep.side);
-      const farKey = vert ? far.y + far.h / 2 : far.x + far.w / 2;
+      // Fan order: a single-carrier edge heads for the far node, but a
+      // multi-carrier edge leaves toward its first junction (e.g. a top
+      // corridor) — ordering by the far node then crosses the sibling stubs
+      // right at the port. Key on the immediate travel coordinate instead.
+      let farKey = vert ? far.y + far.h / 2 : far.x + far.w / 2;
+      if (p.chain.length > 1) {
+        const neighbor = which === 'src' ? p.chain[1]! : p.chain[p.chain.length - 2]!;
+        farKey = carrierEst(carriers[neighbor]!);
+      }
       g.members.push({ ei: p.ei, which, key: farKey });
       ep.group = g;
       ep.offset = 0;
@@ -1549,6 +1557,88 @@ export function planEdges(
       endpoints.forEach((e, i) => { e.offset = chosen ? offsets[chosen[i]!]! : offsets[i]!; });
       if (chosen) { best = groupBest; routes = bestRoutes!; }
       else affected.forEach((p, i) => { p.straight = straight[i]!; });
+    }
+
+    // Coordinated pair swap (V6.2): two edges leaving the same node side for
+    // targets in inverted order need their port offsets AND some of their
+    // carrier tracks exchanged together — single-resource pair descent cannot
+    // cross that ridge because every intermediate state scores worse. Try the
+    // shared-port swap combined with every prefix of the shared carriers
+    // (swapping everything both routes share is an identity, so the landings
+    // always stay put) and keep an exchange only when the final routed
+    // geometry improves.
+    const routesCross = (a: Pt[], b: Pt[]): boolean => {
+      for (let i = 0; i < a.length - 1; i++) {
+        for (let j = 0; j < b.length - 1; j++) {
+          const p = a[i]!, q = a[i + 1]!, r = b[j]!, s = b[j + 1]!;
+          const aV = Math.abs(p.x - q.x) < 0.25, bV = Math.abs(r.x - s.x) < 0.25;
+          if (aV === bV) continue;
+          const v0 = aV ? p : r, v1 = aV ? q : s;
+          const h0 = aV ? r : p, h1 = aV ? s : q;
+          if (h0.y > Math.min(v0.y, v1.y) + 0.5 && h0.y < Math.max(v0.y, v1.y) - 0.5
+            && v0.x > Math.min(h0.x, h1.x) + 0.5 && v0.x < Math.max(h0.x, h1.x) - 0.5) return true;
+        }
+      }
+      return false;
+    };
+    // Emission budget: each candidate costs an emit + score; messy graphs
+    // with many crossing pairs must not turn the planner quadratic.
+    let swapBudget = 160;
+    for (let pass = 0; pass < 4 && swapBudget > 0; pass++) {
+      let improved = false;
+      const routeByEi = new Map(routes.map((r) => [r.index, r.points]));
+      for (let i = 0; i < plans.length && swapBudget > 0; i++) {
+        for (let j = i + 1; j < plans.length && swapBudget > 0; j++) {
+          const pa = plans[i]!, pb = plans[j]!;
+          const sharedGroups: Group[] = [];
+          for (const g of [pa.s.group, pa.d.group]) {
+            if (g && (pb.s.group === g || pb.d.group === g)) sharedGroups.push(g);
+          }
+          if (sharedGroups.length === 0) continue;
+          // Only pairs whose current routes intersect can gain from a swap.
+          const ptsA = routeByEi.get(pa.ei), ptsB = routeByEi.get(pb.ei);
+          if (!ptsA || !ptsB || !routesCross(ptsA, ptsB)) continue;
+          const carB = new Set(pb.chain);
+          const sharedCars = pa.chain.filter((c) => carB.has(c)
+            && trackPos.has(`${pa.ei}:${c}`) && trackPos.has(`${pb.ei}:${c}`));
+          const epOf = (p: EdgePlan, g: Group) => (p.s.group === g ? p.s : p.d);
+          const swapPorts = (g: Group) => {
+            const ea = epOf(pa, g), eb = epOf(pb, g);
+            const t = ea.offset; ea.offset = eb.offset; eb.offset = t;
+          };
+          const swapTrack = (ci: number) => {
+            const ka = `${pa.ei}:${ci}`, kb = `${pb.ei}:${ci}`;
+            const ta = trackPos.get(ka)!, tb = trackPos.get(kb)!;
+            trackPos.set(ka, tb);
+            trackPos.set(kb, ta);
+          };
+          for (const g of sharedGroups) {
+            // k = how many shared carriers (in chain order from this group's
+            // side) swap along with the ports.
+            const fromSrc = pa.s.group === g;
+            for (let k = 0; k <= sharedCars.length && swapBudget > 0; k++) {
+              swapBudget--;
+              const cars = fromSrc ? sharedCars.slice(0, k) : sharedCars.slice(sharedCars.length - k);
+              const sA = pa.straight, sB = pb.straight;
+              pa.straight = false;
+              pb.straight = false;
+              swapPorts(g);
+              for (const ci of cars) swapTrack(ci);
+              const candidate = emitRoutes();
+              const score = conflictScore(candidate);
+              if (betterConflict(score, best)) {
+                routes = candidate; best = score; improved = true;
+                break;
+              }
+              for (const ci of cars) swapTrack(ci);
+              swapPorts(g);
+              pa.straight = sA;
+              pb.straight = sB;
+            }
+          }
+        }
+      }
+      if (!improved) break;
     }
   }
 
