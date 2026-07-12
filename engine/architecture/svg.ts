@@ -78,13 +78,11 @@ function paintShape(node: ArchNode, r: ArchNodeRect, stroke: string, fill: strin
   switch (node.kind) {
     case 'person':
     case 'actor': {
-      // Clean avatar silhouette: a soft circular field prevents the head/body
-      // strokes from visually colliding at small PNG sizes.
+      // Detached-head outline bust (Hotfix 08): a free-floating head above a
+      // flat-based shoulder dome — the line-art "User" figure.
       const cx = x + w / 2;
-      const cy = y + 23;
-      return `<circle cx="${round(cx)}" cy="${round(cy)}" r="22" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`
-        + `<circle cx="${round(cx)}" cy="${round(y + 16)}" r="7" fill="none" stroke="${stroke}" stroke-width="${sw}"/>`
-        + `<path d="M ${round(cx - 13)} ${round(y + 38)} C ${round(cx - 12)} ${round(y + 27)}, ${round(cx + 12)} ${round(y + 27)}, ${round(cx + 13)} ${round(y + 38)}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round"/>`;
+      return `<circle cx="${round(cx)}" cy="${round(y + 11)}" r="9" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`
+        + `<path d="M ${round(cx - 19)} ${round(y + 44)} C ${round(cx - 19)} ${round(y + 30)}, ${round(cx - 11)} ${round(y + 23)}, ${round(cx)} ${round(y + 23)} C ${round(cx + 11)} ${round(y + 23)}, ${round(cx + 19)} ${round(y + 30)}, ${round(cx + 19)} ${round(y + 44)} Z" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
     }
     case 'database':
     case 'cache': {
@@ -128,8 +126,9 @@ function nodeLabel(node: ArchNode, r: ArchNodeRect, model: ArchitectureModel): s
     svg += `<text x="${round(r.x + r.w / 2)}" y="${round(r.y + STEREO_TAG.size + 2)}" font-family="${FONT_FAMILY}" font-size="${STEREO_TAG.size}" font-weight="${STEREO_TAG.weight}" letter-spacing="${STEREO_TAG.letterSpacing}" fill="${stereoFill}" text-anchor="middle">${esc(stereo.toUpperCase())}</text>`;
     svg += multiline(node.name || node.id, r.x + r.w / 2, r.y + r.h / 2 + STEREO_TAG.size / 2 + 2, NODE_NAME.fill, NODE_FONT, 'middle', NODE_NAME.weight);
   } else if (node.kind === 'person' || node.kind === 'actor') {
-    // label below the figure
-    svg += multiline(node.name || node.id, r.x + r.w / 2, r.y + r.h - 6, NODE_NAME.fill, NODE_FONT, 'middle', NODE_NAME.weight);
+    // label tucked just under the bust's flat base (Hotfix 08)
+    const textH = (node.name || node.id).split('\n').length * NODE_FONT * 1.3;
+    svg += multiline(node.name || node.id, r.x + r.w / 2, r.y + r.h - textH / 2, NODE_NAME.fill, NODE_FONT, 'middle', NODE_NAME.weight);
   } else {
     svg += multiline(node.name || node.id, r.x + r.w / 2, r.y + r.h / 2, NODE_NAME.fill, NODE_FONT, 'middle', NODE_NAME.weight);
   }

@@ -166,20 +166,20 @@ describe('Hotfix 03 R4 — edge labels', () => {
   }
 });
 
-describe('Hotfix 03 R5 — person icon', () => {
-  test('OTT repro: person figure has clean avatar silhouette', () => {
+describe('Hotfix 03 R5 / Hotfix 08 — person icon', () => {
+  test('OTT repro: person figure is the detached-head outline bust', () => {
     const svg = renderDiagram(parseDiagram(readFileSync(join(reproDir, 'ott-streaming.dsl'), 'utf-8')));
-    expect(svg).toContain('stroke-linecap="round"');
+    expect(svg).toContain('r="9"'); // detached head of the bust (Hotfix 08)
   });
 
-  test('arch-payments: person figure has clean avatar silhouette', () => {
+  test('arch-payments: person figure is the detached-head outline bust', () => {
     const svg = renderDiagram(parseDiagram(readFileSync(join(examplesDir, 'arch-payments.dsl'), 'utf-8')));
-    expect(svg).toContain('stroke-linecap="round"');
+    expect(svg).toContain('r="9"'); // detached head of the bust (Hotfix 08)
   });
 
-  test('arch-tb: person figure has clean avatar silhouette', () => {
+  test('arch-tb: person figure is the detached-head outline bust', () => {
     const svg = renderDiagram(parseDiagram(readFileSync(join(examplesDir, 'arch-tb.dsl'), 'utf-8')));
-    expect(svg).toContain('stroke-linecap="round"');
+    expect(svg).toContain('r="9"'); // detached head of the bust (Hotfix 08)
   });
 });
 

@@ -98,7 +98,7 @@ export function measureArchNode(node: ArchNode): { w: number; h: number } {
   switch (node.kind) {
     case 'person':
     case 'actor':
-      return { w: Math.max(textW + 16, 56), h: 52 + textH + 6 }; // figure + label below
+      return { w: Math.max(textW + 16, 56), h: 44 + 6 + textH }; // bust figure + label tucked below
     case 'database':
     case 'cache':
       return { w: Math.max(textW + 24, 70), h: Math.max(textH + stereoH + 28, 64) }; // cylinder caps
