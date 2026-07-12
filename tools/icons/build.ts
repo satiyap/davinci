@@ -16,7 +16,7 @@
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import {
-  TECH_MANIFEST, AWS_MANIFEST, AWS_ALIASES, GCP_MANIFEST, SI_BASE, ALL_MANIFESTS,
+  TECH_MANIFEST, AWS_MANIFEST, AWS_ALIASES, GCP_MANIFEST, SI_BASE, DEVICON_BASE, ALL_MANIFESTS,
   type PackManifest, type IconSpec,
 } from './manifest.ts';
 
@@ -53,6 +53,42 @@ function themeSimpleIcon(brand: string, d: string): string {
   return `<g transform="translate(4 4) scale(2.3333)" fill="${fill}"><path d="${d}"/></g>`;
 }
 
+/** Namespace every id/class inside a full-color source SVG so multiple icons
+ *  sharing an id (e.g. `a`, `linear-gradient`, `.cls-1`) never collide once
+ *  inlined into one document, and scale it to davinci's 4..60 content box.
+ *  Keeps gradients/clips/styles verbatim (same approach as the GCP pack). */
+function normalizeColorIcon(svg: string, ref: string, prefix: string): string {
+  const svgOpen = svg.indexOf('<svg');
+  const open = svg.indexOf('>', svgOpen);
+  const close = svg.lastIndexOf('</svg>');
+  const svgTag = svg.slice(svgOpen, open + 1);
+  let inner = svg.slice(open + 1, close);
+  inner = inner.replace(/<title>[\s\S]*?<\/title>/gi, '');
+  // Devicon often puts a single fill/color on the root <svg>; paths then
+  // inherit it. Slicing out the wrapper would lose that inherited color and
+  // the glyph renders black, so hoist any root fill onto our wrapper <g>.
+  const rootFill = svgTag.match(/\bfill="([^"]+)"/i);
+  const pfx = prefix + ref.replace(/[^a-z0-9]/gi, '') + '-';
+  const ids = new Set<string>();
+  for (const m of inner.matchAll(/\bid="([^"]+)"/g)) ids.add(m[1]!);
+  for (const id of ids) {
+    const q = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    inner = inner.replace(new RegExp('id="' + q + '"', 'g'), 'id="' + pfx + id + '"');
+    inner = inner.replace(new RegExp('url\\(#' + q + '\\)', 'g'), 'url(#' + pfx + id + ')');
+    inner = inner.replace(new RegExp('(xlink:href|href)="#' + q + '"', 'g'), '$1="#' + pfx + id + '"');
+  }
+  inner = inner.replace(/\bxlink:href=/g, 'href=');
+  inner = inner.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, (block) =>
+    block.replace(/\.([A-Za-z_][\w-]*)/g, '.' + pfx + '$1'));
+  inner = inner.replace(/\bclass="([^"]+)"/g, (_w, names: string) =>
+    'class="' + names.split(/\s+/).map((n) => pfx + n).join(' ') + '"');
+  const vb = svg.match(/viewBox="0 0 ([0-9.]+) ([0-9.]+)"/i);
+  const w = vb ? parseFloat(vb[1]!) : 128;
+  const scale = 56 / w;
+  const fillAttr = rootFill ? ` fill="${rootFill[1]}"` : '';
+  return '<g transform="translate(4 4) scale(' + scale.toFixed(5) + ')"' + fillAttr + '>' + inner + '</g>';
+}
+
 async function fetchText(url: string): Promise<string> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
@@ -63,14 +99,24 @@ async function fetchText(url: string): Promise<string> {
 
 interface BuiltIcon { spec: IconSpec; inner: string; }
 
+/** Tech pack: full-color Devicon logos (primary) with Simple Icons monochrome
+ *  glyphs as the fallback for techs Devicon doesn't cover. */
 async function buildTechPack(manifest: PackManifest): Promise<BuiltIcon[]> {
   const out: BuiltIcon[] = [];
   for (const spec of manifest.icons) {
-    const url = `${SI_BASE}/icons/${spec.source}.svg`;
-    process.stdout.write(`  fetch ${spec.ref.padEnd(16)} ${url}\n`);
-    const svg = await fetchText(url);
-    const d = extractPath(svg);
-    const inner = themeSimpleIcon(spec.brand, d);
+    let inner: string;
+    if (spec.kind === 'devicon') {
+      const variant = spec.variant ?? 'original';
+      const url = `${DEVICON_BASE}/icons/${spec.source}/${spec.source}-${variant}.svg`;
+      process.stdout.write(`  fetch ${spec.ref.padEnd(16)} devicon ${spec.source}-${variant}\n`);
+      const svg = await fetchText(url);
+      inner = normalizeColorIcon(svg, spec.ref, 't');
+    } else {
+      const url = `${SI_BASE}/icons/${spec.source}.svg`;
+      process.stdout.write(`  fetch ${spec.ref.padEnd(16)} simple-icons ${spec.source}\n`);
+      const svg = await fetchText(url);
+      inner = themeSimpleIcon(spec.brand, extractPath(svg));
+    }
     out.push({ spec, inner });
   }
   return out;
@@ -356,7 +402,7 @@ function contactSheet(
 </header>
 <main>
   <div class="controls"><button id="theme">switch to dark</button></div>
-  ${section('Tech stack (Simple Icons, CC0-1.0 collection)', 'ready', techCells)}
+  ${section('Tech stack (Devicon full-color + Simple Icons fallback)', 'ready', techCells)}
   ${section('AWS (official Architecture Icons, Q2 2026)', 'ready', awsCells)}
   ${section('Google Cloud (official per-service icons)', 'ready', gcpCells)}
   ${pendSections}

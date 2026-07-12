@@ -90,34 +90,44 @@ describe('icons — parser integration', () => {
 
 describe('icons — tech pack (hotfix-09)', () => {
   const REFS = [
-    'airflow', 'akamai', 'alpine', 'angular', 'ansible', 'apache', 'archlinux', 'argo',
-    'auth0', 'bitbucket', 'bun', 'caddy', 'cassandra', 'celery', 'ceph', 'chef', 'cilium',
-    'circleci', 'clickhouse', 'cloudflare', 'consul', 'couchdb', 'dask', 'databricks',
-    'datadog', 'debian', 'deno', 'digitalocean', 'django', 'docker', 'drone', 'duckdb',
-    'elasticsearch', 'elixir', 'envoy', 'etcd', 'express', 'fastapi', 'fastly', 'fedora',
-    'flask', 'flink', 'git', 'gitea', 'github', 'github-actions', 'gitlab', 'go', 'grafana',
-    'graphite', 'graphql', 'hadoop', 'helm', 'hive', 'huggingface', 'influxdb', 'istio',
-    'jaeger', 'javascript', 'jenkins', 'jupyter', 'kafka', 'keras', 'keycloak', 'kibana',
-    'kong', 'kotlin', 'kubernetes', 'laravel', 'linkerd', 'linux', 'logstash', 'mariadb',
-    'minio', 'mongodb', 'mysql', 'neo4j', 'nestjs', 'netlify', 'newrelic', 'nextjs', 'nginx',
-    'nodejs', 'nomad', 'nuxt', 'okta', 'ollama', 'openjdk', 'opensearch', 'opentelemetry',
-    'packer', 'php', 'planetscale', 'podman', 'postgres', 'prisma', 'prometheus', 'pulsar',
-    'pulumi', 'puppet', 'python', 'pytorch', 'rabbitmq', 'rancher', 'react', 'redhat', 'redis',
-    'ruby', 'rust', 'scala', 'scikitlearn', 'sentry', 'snowflake', 'spark', 'splunk', 'spring',
-    'sqlite', 'supabase', 'svelte', 'swagger', 'teamcity', 'tensorflow', 'terraform', 'tomcat',
-    'traefik', 'travis-ci', 'trino', 'typescript', 'ubuntu', 'vagrant', 'vault', 'vercel',
-    'vue',
+    'airflow', 'akamai', 'alpine', 'angular', 'ansible', 'apache', 'apollographql',
+    'archlinux', 'argo', 'argocd', 'auth0', 'aws', 'azure', 'babel', 'bamboo', 'bigquery',
+    'bitbucket', 'bun', 'c', 'caddy', 'cassandra', 'celery', 'centos', 'ceph', 'chef',
+    'cilium', 'circleci', 'clickhouse', 'clojure', 'cloudflare', 'cockroachdb', 'consul',
+    'containerd', 'couchbase', 'couchdb', 'cplusplus', 'csharp', 'dart', 'dask', 'databricks',
+    'datadog', 'debian', 'deno', 'digitalocean', 'django', 'docker', 'dotnetcore', 'drone',
+    'duckdb', 'dynamodb', 'elastic', 'elasticsearch', 'elixir', 'envoy', 'erlang', 'etcd',
+    'express', 'fastapi', 'fastly', 'fedora', 'flask', 'flink', 'fly', 'gcp', 'gin', 'git',
+    'gitea', 'github', 'githubactions', 'gitlab', 'go', 'grafana', 'graphite', 'graphql',
+    'grpc', 'hadoop', 'haskell', 'helm', 'heroku', 'hive', 'huggingface', 'influxdb', 'istio',
+    'jaeger', 'java', 'javascript', 'jenkins', 'julia', 'jupyter', 'kafka', 'keras',
+    'keycloak', 'kibana', 'kong', 'kotlin', 'kubernetes', 'langchain', 'laravel', 'linkerd',
+    'linux', 'logstash', 'lua', 'mariadb', 'memcached', 'milvus', 'minio', 'mongodb', 'mqtt',
+    'mssql', 'mysql', 'nats', 'neo4j', 'nestjs', 'netlify', 'newrelic', 'nextjs', 'nginx',
+    'nodejs', 'nomad', 'numpy', 'nuxtjs', 'okta', 'ollama', 'openai', 'opensearch',
+    'openshift', 'opentelemetry', 'oracle', 'packer', 'pandas', 'perl', 'phoenix', 'php',
+    'planetscale', 'podman', 'postgres', 'presto', 'prisma', 'prometheus', 'pulsar', 'pulumi',
+    'puppet', 'python', 'pytorch', 'qdrant', 'questdb', 'r', 'rabbitmq', 'rails', 'railway',
+    'rancher', 'react', 'redhat', 'redis', 'render', 'ruby', 'rust', 'scala', 'scikitlearn',
+    'scylladb', 'sentry', 'snowflake', 'solr', 'sonarqube', 'spark', 'spinnaker', 'splunk',
+    'spring', 'sqlite', 'storm', 'supabase', 'svelte', 'swagger', 'swift', 'symfony',
+    'tailwindcss', 'teamcity', 'tensorflow', 'terraform', 'timescaledb', 'tomcat', 'traefik',
+    'travis', 'trino', 'typescript', 'ubuntu', 'vagrant', 'vault', 'vercel', 'vitejs', 'vuejs',
+    'webpack', 'zig',
   ];
 
-  test('every tech ref resolves to a transparent brand-colored glyph', () => {
+  test('every tech ref resolves to a scaled, transparent glyph', () => {
     for (const ref of REFS) {
       const svg = resolveIcon(`tech.${ref}`);
       expect(svg, ref).toBeDefined();
-      // transparent background (no tile rect) + scaled glyph path, matching the
-      // aws/gcp packs; no leftover <title>.
-      expect(svg!).not.toContain('<rect');
-      expect(svg!).toContain('<path d="');
-      expect(svg!.toLowerCase()).not.toContain('<title');
+      // Full-color Devicon logos (primary) or monochrome Simple Icons glyphs
+      // (fallback), both scaled into the 4..60 content box. No nested <svg>,
+      // no leftover <title>, and at least one drawing element.
+      expect(svg!, ref).toContain('transform="translate(4 4) scale(');
+      expect(svg!, ref).toMatch(/<(path|circle|rect|polygon|ellipse)\b/);
+      expect(svg!.toLowerCase(), ref).not.toContain('<svg');
+      expect(svg!.toLowerCase(), ref).not.toContain('<title');
+      expect(svg!, ref).not.toContain('xlink:');
     }
   });
 
@@ -125,19 +135,29 @@ describe('icons — tech pack (hotfix-09)', () => {
     expect(resolveIcon('tech.pg')).toBe(resolveIcon('tech.postgres'));
     expect(resolveIcon('tech.postgresql')).toBe(resolveIcon('tech.postgres'));
     expect(resolveIcon('tech.k8s')).toBe(resolveIcon('tech.kubernetes'));
-    expect(resolveIcon('tech.gha')).toBe(resolveIcon('tech.github-actions'));
+    expect(resolveIcon('tech.gha')).toBe(resolveIcon('tech.githubactions'));
+    expect(resolveIcon('tech.github-actions')).toBe(resolveIcon('tech.githubactions'));
     expect(resolveIcon('tech.mongo')).toBe(resolveIcon('tech.mongodb'));
+    expect(resolveIcon('tech.vue')).toBe(resolveIcon('tech.vuejs'));
+    expect(resolveIcon('tech.node')).toBe(resolveIcon('tech.nodejs'));
   });
 
-  test('near-black brands are floored to a readable ink (transparent glyph)', () => {
-    // Simple Icons are monochrome: the glyph takes the brand hex. Near-black
-    // brands (Kafka #231F20, Helm #0F1689) would be an invisible black
-    // silhouette on the light canvas, so they use a dark slate instead.
-    expect(resolveIcon('tech.kafka')).toContain('fill="#1E293B"');
-    expect(resolveIcon('tech.helm')).toContain('fill="#1E293B"');
-    // A mid/bright brand keeps its own color (kubernetes #326CE5, redis #FF4438).
-    expect(resolveIcon('tech.kubernetes')).toContain('fill="#326CE5"');
-    expect(resolveIcon('tech.redis')).toContain('fill="#FF4438"');
+  test('full-color Devicon logos keep their real multi-color branding', () => {
+    // Redis' logo is the multi-color cube stack, not a flat red silhouette.
+    const redis = resolveIcon('tech.redis')!;
+    const redisFills = new Set([...redis.matchAll(/fill="(#[0-9a-fA-F]{3,6})"/g)].map((m) => m[1]!.toLowerCase()));
+    expect(redisFills.size, 'redis should be multi-color').toBeGreaterThan(2);
+    // Postgres keeps its blue elephant + white detail.
+    const pg = resolveIcon('tech.postgres')!;
+    expect(pg.toLowerCase()).toContain('#336791');
+  });
+
+  test('monochrome Simple Icons fallbacks take their brand color', () => {
+    // Techs Devicon does not cover fall back to a Simple Icons single path.
+    // Near-black brands (Graphite #473A3A) floor to a readable dark slate.
+    expect(resolveIcon('tech.graphite')).toContain('fill="#1E293B"');
+    // A mid/bright fallback brand keeps its own color.
+    expect(resolveIcon('tech.clickhouse')).toContain('fill="#FFCC01"');
   });
 
   test('iconpack tech is known (no DV3002)', () => {

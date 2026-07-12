@@ -4,7 +4,7 @@ iconpack tech
 
 person User
 
-zone resource-group "Kubernetes Cluster"
+zone "Kubernetes Cluster" #EEF2FF
   tech.nginx "Ingress" as GW
   tech.kubernetes "API" as API
   tech.redis "Cache" as Cache
@@ -12,7 +12,7 @@ zone resource-group "Kubernetes Cluster"
   tech.postgres "Primary DB" as DB
 end zone
 
-zone resource-group "Observability"
+zone "Observability" #ECFDF5
   tech.prometheus "Metrics" as Prom
   tech.grafana "Dashboards" as Graf
 end zone
