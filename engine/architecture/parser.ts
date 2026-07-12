@@ -31,7 +31,10 @@ const ARCH_PATTERNS = {
   zoneEnd: /^\s*end\s*zone\s*$/i,
   // node kind "Name" as Alias [#fill] [#border]
   node: /^\s*(person|actor|service|app|gateway|database|cache|queue|storage|function|external|node)\s+(.+?)(?:\s+as\s+([A-Za-z_]\w*))?\s*$/i,
-  iconNode: /^\s*([a-z][a-z0-9]*)\.([a-z0-9-]+)\s+(.+?)(?:\s+as\s+([A-Za-z_]\w*))?\s*$/i,
+  // icon node name must start with a quote or an identifier char so a
+  // hyphenated icon name (e.g. tech.github-actions) is not misparsed as a
+  // headless `-` edge. Checked before `edge` for the same reason.
+  iconNode: /^\s*([a-z][a-z0-9]*)\.([a-z0-9-]+)\s+("[^"]*"|[A-Za-z0-9_].*?)(?:\s+as\s+([A-Za-z_]\w*))?\s*$/i,
   edge: /^\s*(.+?)\s*(<?--?>?>?|--?x)\s*(.+?)\s*(?::\s*(.*))?$/,
   layer: /^\s*layer\s+([A-Za-z_]\w*)\s+(.+?)\s*$/i,
   layerStyle: /^\s*layerstyle\s+(?:"([^"]+)"\s+as\s+)?([A-Za-z_]\w*)\s+(#[a-fA-F0-9]{3,8})\s+(#[a-fA-F0-9]{3,8})\s*$/i,
@@ -184,30 +187,11 @@ export function parseArchitecture(input: string): ArchitectureModel {
       continue;
     }
 
-    // edge (match before node, same reasoning as workflow)
-    m = line.match(ARCH_PATTERNS.edge);
-    if (m) {
-      const fromRaw = (m[1] ?? '').trim();
-      const arrow = (m[2] ?? '->').trim();
-      const toRaw = (m[3] ?? '').trim();
-      let label = (m[4] ?? '').trim();
-      if (!nodes.has(fromRaw)) {
-        diagnostics.push(diag(lineNumber, ErrorCodes.DV1001, 'warning', `Edge references undeclared node "${fromRaw}"; auto-created as a generic node.`));
-        getOrCreateNode(fromRaw, lineNumber, 'node');
-      }
-      if (!nodes.has(toRaw)) {
-        diagnostics.push(diag(lineNumber, ErrorCodes.DV1001, 'warning', `Edge references undeclared node "${toRaw}"; auto-created as a generic node.`));
-        getOrCreateNode(toRaw, lineNumber, 'node');
-      }
-      const { arrowType, arrowHead, bidirectional } = parseArrow(arrow);
-      let style: ElementStyle | undefined;
-      if (label) { const { cleanText, style: s } = parseElementStyle(label); label = nl(cleanText); style = s; }
-      const effectiveHead: 'filled' | 'cross' = arrowHead === 'cross' ? 'cross' : 'filled';
-      edges.push({ from: fromRaw, to: toRaw, label: label || undefined, arrowType, arrowHead: effectiveHead, bidirectional: bidirectional || undefined, style, lineNumber });
-      continue;
-    }
-
     // icon node: aws.lambda "Fn" as F
+    // Checked before `edge` so a hyphenated icon name (tech.github-actions)
+    // is not misparsed as a headless `-` edge. The iconNode pattern requires
+    // the name to start with a quote or an identifier char, so a real edge
+    // whose source is an icon ref (aws.lambda -> X) still falls through.
     m = line.match(ARCH_PATTERNS.iconNode);
     if (m) {
       const pack = (m[1] ?? '').toLowerCase();
@@ -227,6 +211,30 @@ export function parseArchitecture(input: string): ArchitectureModel {
       if (!resolveIcon(ref)) {
         diagnostics.push(diag(lineNumber, ErrorCodes.DV3001, 'warning', `Unknown icon "${ref}"; rendering as a generic node with an «${ref}» tag.`));
       }
+      continue;
+    }
+
+    // edge (after icon node: a dotted icon source on an edge still has the
+    // arrow token as the first non-space char after the icon name)
+    m = line.match(ARCH_PATTERNS.edge);
+    if (m) {
+      const fromRaw = (m[1] ?? '').trim();
+      const arrow = (m[2] ?? '->').trim();
+      const toRaw = (m[3] ?? '').trim();
+      let label = (m[4] ?? '').trim();
+      if (!nodes.has(fromRaw)) {
+        diagnostics.push(diag(lineNumber, ErrorCodes.DV1001, 'warning', `Edge references undeclared node "${fromRaw}"; auto-created as a generic node.`));
+        getOrCreateNode(fromRaw, lineNumber, 'node');
+      }
+      if (!nodes.has(toRaw)) {
+        diagnostics.push(diag(lineNumber, ErrorCodes.DV1001, 'warning', `Edge references undeclared node "${toRaw}"; auto-created as a generic node.`));
+        getOrCreateNode(toRaw, lineNumber, 'node');
+      }
+      const { arrowType, arrowHead, bidirectional } = parseArrow(arrow);
+      let style: ElementStyle | undefined;
+      if (label) { const { cleanText, style: s } = parseElementStyle(label); label = nl(cleanText); style = s; }
+      const effectiveHead: 'filled' | 'cross' = arrowHead === 'cross' ? 'cross' : 'filled';
+      edges.push({ from: fromRaw, to: toRaw, label: label || undefined, arrowType, arrowHead: effectiveHead, bidirectional: bidirectional || undefined, style, lineNumber });
       continue;
     }
 
