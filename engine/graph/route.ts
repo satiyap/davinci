@@ -302,7 +302,22 @@ export function clearLabelAnchor(
   }
   const a = points[bestI]!, b = points[bestI + 1]!;
   const segLen = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
-  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+
+  // Keep the label clear of the route's terminals: text hugging an arrowhead
+  // (or the source stub) reads as part of the marker. Clamp the anchor so the
+  // label box stays ≥ END_PAD from a terminal that bounds this segment; on a
+  // segment too short for that, fall back to its midpoint.
+  const END_PAD = 14;
+  const clampT = (t: number): number => {
+    if (segLen <= 0) return t;
+    const half = (labelW / 2 + END_PAD) / segLen;
+    let lo = 0, hi = 1;
+    if (bestI === 0) lo = Math.min(0.5, half);
+    if (bestI === points.length - 2) hi = Math.max(0.5, 1 - half);
+    return Math.max(lo, Math.min(hi, t));
+  };
+  const at = (t: number): Pt => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  const mid = at(clampT(0.5));
 
   // Collect intersection parameters (t in 0..1) along this segment from all
   // other route segments (skip segments that belong to the same edge).
@@ -335,8 +350,7 @@ export function clearLabelAnchor(
   }
   // If the longest clear interval fits the label, center the label in it.
   if (bestInterval >= labelW + 8) {
-    const centerT = (bestStart + bestEnd) / 2;
-    return { x: a.x + (b.x - a.x) * centerT, y: a.y + (b.y - a.y) * centerT };
+    return at(clampT((bestStart + bestEnd) / 2));
   }
   return mid; // fallback to midpoint
 }

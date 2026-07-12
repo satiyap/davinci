@@ -36,16 +36,18 @@ import {
 // ─── Constants (single source; layouts import from here) ────────────────────
 
 /** Distance between adjacent tracks in a carrier (supersedes NUDGE_PITCH 10). */
-export const TRACK_PITCH = 12;
+export const TRACK_PITCH = 16;
 /** Minimum distance between two ports on one node side (> marker 10 + 4). */
-export const PORT_PITCH = 14;
+export const PORT_PITCH = 16;
 /** Landing-run length: last bend to target border (2×JETTY). */
 export const APPROACH = 36;
-/** No carrier track may run parallel to a zone border closer than this. */
-export const BORDER_KEEPOUT = 8;
+/** No carrier track may run parallel to a zone border closer than this.
+ *  Must clear the zone header (label/badge straddling the top border
+ *  protrudes up to 12px past the line). */
+export const BORDER_KEEPOUT = 16;
 
 /** Minimum longitudinal clearance between same-track segments. */
-const TRACK_CLEAR = 8;
+const TRACK_CLEAR = 12;
 /** Z jogs at or under this snap to a straight line (R1's ALIGN_TOL). */
 const SNAP_TOL = 6;
 /** Bands/rows whose gap is narrower than this merge into one. */

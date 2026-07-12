@@ -158,6 +158,7 @@ export function renderArchitecture(model: ArchitectureModel, themeName = 'defaul
     return d;
   };
   const zoneIds = [...layout.zoneBoxes.keys()].sort((a, b) => depth(a) - depth(b));
+  let zoneHeaders = '';
   for (const zid of zoneIds) {
     const zb = layout.zoneBoxes.get(zid)!;
     const zone = model.zones.find((z) => z.id === zid)!;
@@ -183,12 +184,16 @@ export function renderArchitecture(model: ArchitectureModel, themeName = 'defaul
     const x0 = round(zb.x), y0 = round(zb.y), x1 = round(zb.x + zb.w), y1 = round(zb.y + zb.h);
     body += `<rect x="${x0}" y="${y0}" width="${round(zb.w)}" height="${round(zb.h)}" rx="${rx}" fill="${fill}" fill-opacity="0.45"/>`;
     body += `<path d="M ${Math.min(gapEnd, x1 - rx)},${y0} L ${x1 - rx},${y0} Q ${x1},${y0} ${x1},${y0 + rx} L ${x1},${y1 - rx} Q ${x1},${y1} ${x1 - rx},${y1} L ${x0 + rx},${y1} Q ${x0},${y1} ${x0},${y1 - rx} L ${x0},${y0 + rx} Q ${x0},${y0} ${x0 + rx},${y0} L ${gapStart},${y0}" fill="none" stroke="${border}" stroke-width="1.2"${dashAttr}/>`;
-    body += `<text x="${labelX}" y="${round(zb.y + 4)}" font-family="${FONT_FAMILY}" font-size="${ZONE_LABEL.size}" font-weight="${ZONE_LABEL.weight}" fill="${labelColor}"${labelItalic}>${esc(zone.label)}</text>`;
+    // Header text/badge render AFTER the edges (collected here) so a route
+    // hugging the top border passes behind the label, not through it; the
+    // stroke halo washes the line out around the glyphs.
+    zoneHeaders += `<text x="${labelX}" y="${round(zb.y + 4)}" font-family="${FONT_FAMILY}" font-size="${ZONE_LABEL.size}" font-weight="${ZONE_LABEL.weight}" fill="none" stroke="${theme.background}" stroke-width="3.5" stroke-linejoin="round"${labelItalic}>${esc(zone.label)}</text>`;
+    zoneHeaders += `<text x="${labelX}" y="${round(zb.y + 4)}" font-family="${FONT_FAMILY}" font-size="${ZONE_LABEL.size}" font-weight="${ZONE_LABEL.weight}" fill="${labelColor}"${labelItalic}>${esc(zone.label)}</text>`;
     if (preset?.badge) {
       const bx = round(zb.x + 8), by = round(zb.y - 12);
-      body += `<rect x="${bx}" y="${by}" width="24" height="24" rx="2" fill="${preset.badge.fill}"/>`;
+      zoneHeaders += `<rect x="${bx}" y="${by}" width="24" height="24" rx="2" fill="${preset.badge.fill}"/>`;
       if (preset.badge.glyph) {
-        body += `<text x="${bx + 12}" y="${by + 17}" font-family="${FONT_FAMILY}" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">${esc(preset.badge.glyph)}</text>`;
+        zoneHeaders += `<text x="${bx + 12}" y="${by + 17}" font-family="${FONT_FAMILY}" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">${esc(preset.badge.glyph)}</text>`;
       }
     }
   }
@@ -204,13 +209,19 @@ export function renderArchitecture(model: ArchitectureModel, themeName = 'defaul
     body += `<g data-edge="${esc(e.from)}->${esc(e.to)}" data-line="${e.lineNumber}">`;
     body += `<path d="${d}" fill="none" stroke="${color}" stroke-width="1.5"${dash} marker-end="url(#${markerEndId})"${markerStart}/>`;
     if (e.label) {
-      // R4: halo via double text (stroke underlay + fill on top). No rect.
+      // The label straddles the line (labelY = line y, baseline +4 centers the
+      // glyphs on it). A soft background pill washes out the line behind the
+      // text; the double-text stroke halo keeps the glyph edges crisp.
       const ly = round(er.labelY + 4);
+      body += `<rect x="${round(er.labelX - er.labelW / 2)}" y="${round(er.labelY - 7)}" width="${round(er.labelW)}" height="14" rx="3" fill="${theme.background}" fill-opacity="0.85"/>`;
       body += `<text x="${round(er.labelX)}" y="${ly}" font-family="${FONT_FAMILY}" font-size="${LABEL_FONT}" font-weight="${EDGE_LABEL.weight}" fill="none" stroke="${theme.background}" stroke-width="3.5" stroke-linejoin="round" text-anchor="middle">${esc(e.label)}</text>`;
       body += `<text x="${round(er.labelX)}" y="${ly}" font-family="${FONT_FAMILY}" font-size="${LABEL_FONT}" font-weight="${EDGE_LABEL.weight}" fill="${EDGE_LABEL.fill}" text-anchor="middle">${esc(e.label)}</text>`;
     }
     body += '</g>';
   }
+
+  // Zone headers over the edges (see the zone pass above).
+  body += zoneHeaders;
 
   // Nodes.
   for (const node of model.nodes) {

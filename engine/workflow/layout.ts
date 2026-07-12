@@ -98,8 +98,8 @@ export function layoutWorkflow(model: WorkflowModel): WorkflowLayout {
   const opts: Partial<ArrangeOptions> = {
     direction,
     quality: hints.quality ?? 'tidy',
-    rankGap: hints.rankGap ?? 44,
-    nodeGap: hints.nodeGap ?? 36,
+    rankGap: hints.rankGap ?? 50,
+    nodeGap: hints.nodeGap ?? 42,
   };
 
   const result = arrange(items, arrangeEdges, constraints, opts);
@@ -153,7 +153,7 @@ export function layoutWorkflow(model: WorkflowModel): WorkflowLayout {
       edge: e,
       points: pr.points,
       labelX: anchor.x,
-      labelY: anchor.y - 6,
+      labelY: anchor.y,
       labelW: e.label ? labelHaloWidth(e.label, LABEL_FONT) : 0,
       isBack: backKeys.has(`${e.from}->${e.to}`),
     };
@@ -187,7 +187,7 @@ export function layoutWorkflow(model: WorkflowModel): WorkflowLayout {
       if (!r.edge.label || r.labelW <= 0) continue;
       const anchor = clearLabelAnchor(r.points, allPts, r.labelW);
       r.labelX = anchor.x;
-      r.labelY = anchor.y - 6;
+      r.labelY = anchor.y;
     }
   }
 

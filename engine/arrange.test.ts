@@ -97,12 +97,15 @@ describe('H2 — cycle breaking uses declaration-order DFS roots', () => {
     }
   });
 
-  test('OTT preserves existing API Gateway -> Auth straightness', () => {
+  test('OTT keeps API Gateway -> Auth direct (straight or a single Z)', () => {
+    // With PORT_PITCH 16 the gateway's fanned right side can push the verify
+    // port past the snap range, so a one-carrier Z (4 points) is as good as it
+    // gets; anything longer means the edge got misrouted through a highway.
     const m = parseArchitecture(repro('ott-streaming.dsl').replace(/^diagram architecture\n/, ''));
     const L = layoutArchitecture(m);
     const route = L.edgeRoutes.find((r) => r.edge.from === 'GW' && r.edge.to === 'Auth');
     expect(route).toBeDefined();
-    expect(route!.points).toHaveLength(2);
+    expect(route!.points.length).toBeLessThanOrEqual(4);
   });
 
   test('OTT keeps external nodes clear of root-zone boundaries', () => {

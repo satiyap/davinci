@@ -270,8 +270,8 @@ export function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSee
     const opts: Partial<ArrangeOptions> = {
       direction,
       quality: hints.quality ?? 'tidy',
-      rankGap: hints.rankGap ?? 50,
-      nodeGap: hints.nodeGap ?? 40,
+      rankGap: hints.rankGap ?? 56,
+      nodeGap: hints.nodeGap ?? 48,
       seed: typeof arrangeSeed === 'function' ? arrangeSeed(container) : arrangeSeed,
     };
     const result = arrange(items, [...induced.values()], constraints, opts);
@@ -445,7 +445,7 @@ export function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSee
 
   const separateRootZones = (): boolean => {
     const roots = zones.filter((z) => !z.parentId && zoneBoxes.has(z.id));
-    const gap = hints.nodeGap ?? 40;
+    const gap = hints.nodeGap ?? 48;
     let moved = false;
 
     // First enforce breathing room along the flow axis for zones whose
@@ -596,7 +596,7 @@ export function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSee
           if (!route.edge.label || route.labelW <= 0) continue;
           const anchor = clearLabelAnchor(route.points, allCandidatePts, route.labelW);
           route.labelX = anchor.x;
-          route.labelY = anchor.y - 6;
+          route.labelY = anchor.y;
         }
         decollideLabels(candidateRoutes);
         const score = geometryScore(candidateRoutes);
@@ -627,7 +627,7 @@ export function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSee
         if (!route.edge.label || route.labelW <= 0) continue;
         const anchor = clearLabelAnchor(route.points, allPts, route.labelW);
         route.labelX = anchor.x;
-        route.labelY = anchor.y - 6;
+        route.labelY = anchor.y;
       }
       decollideLabels(routes);
     };
@@ -686,7 +686,7 @@ export function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSee
       if (!route.edge.label || route.labelW <= 0) continue;
       const anchor = clearLabelAnchor(route.points, allPts, route.labelW);
       route.labelX = anchor.x;
-      route.labelY = anchor.y - 6;
+      route.labelY = anchor.y;
     }
     decollideLabels(edgeRoutes);
   }
@@ -762,12 +762,18 @@ export function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSee
   return output;
 }
 
+/** A pass-through segment should keep this much air between itself and a
+ *  zone box it is not allowed to enter (≈3× the old de-facto ~10px). */
+export const ZONE_LANE_GAP = 32;
+
 export interface RoutedScore {
   nodeHits: number;
   zoneHits: number;
   overlaps: number;
   crossings: number;
   bends: number;
+  /** Segments outside a forbidden zone but closer than ZONE_LANE_GAP to it. */
+  zoneMargin: number;
   length: number;
   area: number;
 }
@@ -778,6 +784,7 @@ function compareRoutedScore(a: RoutedScore, b: RoutedScore): number {
     || a.overlaps - b.overlaps
     || a.crossings - b.crossings
     || a.bends - b.bends
+    || a.zoneMargin - b.zoneMargin
     || a.length - b.length
     || a.area - b.area;
 }
@@ -988,7 +995,7 @@ function routeArchEdges(
     if (!r.edge.label || r.labelW <= 0) continue;
     const anchor = clearLabelAnchor(r.points, allPts, r.labelW);
     r.labelX = anchor.x;
-    r.labelY = anchor.y - 6;
+    r.labelY = anchor.y;
   }
 
   // P5b — global label de-collision: nudge overlapping labels apart.
@@ -1036,7 +1043,7 @@ function makeRoute(e: ArchEdge, points: Pt[]): ArchEdgeRoute {
   }
   const p = points[bestI]!, q = points[bestI + 1]!;
   const labelX = (p.x + q.x) / 2;
-  const labelY = (p.y + q.y) / 2 - 6;
+  const labelY = (p.y + q.y) / 2;
   const labelW = e.label ? labelHaloWidth(e.label, LABEL_FONT) : 0;
   return { edge: e, points, labelX, labelY, labelW };
 }

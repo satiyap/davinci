@@ -150,8 +150,11 @@ export function renderWorkflow(model: WorkflowModel, themeName = 'default'): str
     body += `<g data-edge="${esc(e.from)}->${esc(e.to)}" data-line="${e.lineNumber}">`;
     body += `<path d="${d}" fill="none" stroke="${color}" stroke-width="1.5"${dash} marker-end="url(#${markerId})"/>`;
     if (e.label) {
-      // R4: halo via double text (stroke underlay + fill on top). No rect.
+      // The label straddles the line (labelY = line y, baseline +4 centers the
+      // glyphs on it). A soft background pill washes out the line behind the
+      // text; the double-text stroke halo keeps the glyph edges crisp.
       const ly = round(er.labelY + 4);
+      body += `<rect x="${round(er.labelX - er.labelW / 2)}" y="${round(er.labelY - 7)}" width="${round(er.labelW)}" height="14" rx="3" fill="${theme.background}" fill-opacity="0.85"/>`;
       body += `<text x="${round(er.labelX)}" y="${ly}" font-family="${FONT_FAMILY}" font-size="${LABEL_FONT}" font-weight="${EDGE_LABEL.weight}" fill="none" stroke="${theme.background}" stroke-width="3.5" stroke-linejoin="round" text-anchor="middle">${esc(e.label)}</text>`;
       body += `<text x="${round(er.labelX)}" y="${ly}" font-family="${FONT_FAMILY}" font-size="${LABEL_FONT}" font-weight="${EDGE_LABEL.weight}" fill="${EDGE_LABEL.fill}" text-anchor="middle">${esc(e.label)}</text>`;
     }
