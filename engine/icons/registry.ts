@@ -11,6 +11,7 @@
  * stays zero-dependency.
  */
 import { AWS_CORE_ICONS } from './packs/aws-core';
+import { TECH_ICONS } from './packs/tech';
 
 export interface IconPack {
   name: string;
@@ -30,6 +31,13 @@ export const ICON_ALIASES: Record<string, string> = {
   'aws.ecr-registry': 'aws.ecr',
   'aws.sfn': 'aws.step-functions',
   'aws.es': 'aws.opensearch',
+  // tech pack aliases
+  'tech.postgresql': 'tech.postgres',
+  'tech.pg': 'tech.postgres',
+  'tech.mongo': 'tech.mongodb',
+  'tech.elastic': 'tech.elasticsearch',
+  'tech.k8s': 'tech.kubernetes',
+  'tech.gha': 'tech.github-actions',
 };
 
 const packs = new Map<string, IconPack>();
@@ -46,10 +54,11 @@ export function registerIconPack(pack: IconPack): void {
   });
 }
 
-/** Ensure the curated core AWS pack is registered (once). */
+/** Ensure the curated core packs are registered (once). */
 function ensureCore(): void {
   if (coreRegistered) return;
   registerIconPack({ name: 'aws', icons: AWS_CORE_ICONS });
+  registerIconPack({ name: 'tech', icons: TECH_ICONS });
   coreRegistered = true;
 }
 

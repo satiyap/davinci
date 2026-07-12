@@ -18,6 +18,7 @@ import type {
 import { nl, cleanName, resolveColor, parseStyleTokens, parseArrow, parseElementStyle } from '../core/lexer';
 import { diag, ErrorCodes, suggestKeyword } from '../core/diagnostics';
 import { resolveIcon, hasIconPack } from '../icons/registry';
+import { ZONE_PRESETS } from './zone-presets';
 
 const ARCH_PATTERNS = {
   comment: /^\s*#/,
@@ -173,8 +174,7 @@ export function parseArchitecture(input: string): ArchitectureModel {
       }
       // Unknown zone kind (Phase 3 typed zones) → DV2003 warning, treat as generic.
       if (kind) {
-        const known = new Set(['aws-cloud', 'region', 'az', 'vpc', 'subnet-public', 'subnet-private', 'security-group', 'asg', 'account']);
-        if (!known.has(kind.toLowerCase())) {
+        if (!Object.prototype.hasOwnProperty.call(ZONE_PRESETS, kind.toLowerCase())) {
           diagnostics.push(diag(lineNumber, ErrorCodes.DV2003, 'warning', `Unknown zone kind "${kind}"; rendering as a generic zone.`));
         }
       }

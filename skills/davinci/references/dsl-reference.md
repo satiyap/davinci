@@ -299,27 +299,46 @@ layer data DB, Redis
 
 A zone may carry a **kind** that applies official group styling (border, dash,
 corner badge, fill tint). AWS kinds: `aws-cloud`, `region`, `az`, `vpc`,
-`subnet-public`, `subnet-private`, `security-group`, `asg`, `account`. Unknown
-kinds fall back to a generic zone with a `DV2003` warning.
+`subnet-public`, `subnet-private`, `security-group`, `asg`, `account`. Google
+Cloud kinds: `gcp-cloud`, `gcp-project`. Azure kinds: `azure-cloud`,
+`resource-group`. Unknown kinds fall back to a generic zone with a `DV2003`
+warning.
 
 ```
 zone vpc "Prod VPC"
 zone subnet-public "Public subnet"
+zone gcp-project "my-project"
+zone resource-group "rg-prod"
 ```
 
-A dotted node kind `aws.<name>` is an **icon node** — it renders the official
-icon (56×56) with the label beneath. Declare intent with `iconpack aws`.
-Unknown icon names fall back to a generic node with an `«aws.name»` tag
+A dotted node kind `<pack>.<name>` is an **icon node** — it renders the icon
+(56×56) with the label beneath. Declare intent with `iconpack <pack>`. The
+engine ships two icon packs pre-registered:
+
+- **`aws`** — hand-drawn symbolic glyphs (44 services). See
+  [`docs/icons-aws.md`](icons-aws.md).
+- **`tech`** — 21 technology logos generated from Simple Icons (CC0-1.0
+  collection). See [`docs/icons-tech.md`](icons-tech.md). Examples: `tech.postgres`,
+  `tech.kafka`, `tech.kubernetes` (alias `tech.k8s`), `tech.github-actions`
+  (alias `tech.gha`).
+
+The official `gcp` and `azure` packs are generated from the vendor icon sets
+once their asset packages are supplied to `tools/icons/` (see
+`tools/icons/README.md`); until then their refs fall back to a generic node.
+
+Unknown icon names fall back to a generic node with an `«<pack>.<name>»` tag
 (`DV3001` warning); an unknown pack name gives `DV3002`.
 
 ```
-iconpack aws
-aws.lambda "Thumbnailer" as Thumb
-aws.s3 "Uploads (S3)" as S3
-aws.alb "App LB" as ALB        # alias of aws.elastic-load-balancing
+iconpack tech
+tech.redis "Cache" as Cache
+tech.kubernetes "API" as K8s       # alias of tech.kubernetes
+tech.github-actions "CI" as CI       # alias of tech.github-actions
 ```
 
-See [`docs/icons-aws.md`](icons-aws.md) for the full icon name manifest.
+A hyphenated icon name (e.g. `tech.github-actions`) is parsed as an icon node,
+not an edge — the dotted `pack.name` form is never ambiguous with the arrow
+grammar. See [`docs/icons-tech.md`](icons-tech.md) for the full tech manifest.
 
 
 ---

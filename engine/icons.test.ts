@@ -6,6 +6,7 @@ import { parseDiagram, renderDiagram } from './index.ts';
 describe('icons — registry', () => {
   test('core pack is pre-registered', () => {
     expect(hasIconPack('aws')).toBe(true);
+    expect(hasIconPack('tech')).toBe(true);
   });
 
   test('resolveIcon returns inner SVG for a known icon', () => {
@@ -81,6 +82,54 @@ describe('icons — parser integration', () => {
   });
 });
 
+describe('icons — tech pack (hotfix-09)', () => {
+  const REFS = [
+    'postgres', 'mysql', 'mongodb', 'redis', 'elasticsearch', 'cassandra',
+    'kafka', 'rabbitmq', 'nginx', 'docker', 'kubernetes', 'helm', 'terraform',
+    'ansible', 'prometheus', 'grafana', 'jenkins', 'github-actions',
+    'vault', 'keycloak', 'clickhouse',
+  ];
+
+  test('every tech ref resolves to a themed tile', () => {
+    for (const ref of REFS) {
+      const svg = resolveIcon(`tech.${ref}`);
+      expect(svg, ref).toBeDefined();
+      // davinci rounded-square tile + scaled glyph path, no leftover <title>.
+      expect(svg!).toContain('<rect x="4" y="4" width="56" height="56" rx="11"');
+      expect(svg!).toContain('<path d="');
+      expect(svg!.toLowerCase()).not.toContain('<title');
+    }
+  });
+
+  test('tech aliases resolve to their canonical icon', () => {
+    expect(resolveIcon('tech.pg')).toBe(resolveIcon('tech.postgres'));
+    expect(resolveIcon('tech.postgresql')).toBe(resolveIcon('tech.postgres'));
+    expect(resolveIcon('tech.k8s')).toBe(resolveIcon('tech.kubernetes'));
+    expect(resolveIcon('tech.gha')).toBe(resolveIcon('tech.github-actions'));
+    expect(resolveIcon('tech.mongo')).toBe(resolveIcon('tech.mongodb'));
+  });
+
+  test('light brand tiles use a dark glyph for legibility', () => {
+    // Vault (#FFEC6E) and ClickHouse (#FFCC01) are too light for white text.
+    expect(resolveIcon('tech.vault')).toContain('fill="#1E293B"');
+    expect(resolveIcon('tech.clickhouse')).toContain('fill="#1E293B"');
+    // A dark tile (kubernetes #326CE5) keeps the white glyph.
+    expect(resolveIcon('tech.kubernetes')).toContain('fill="#FFFFFF"');
+  });
+
+  test('iconpack tech is known (no DV3002)', () => {
+    const m = parseDiagram('diagram architecture\niconpack tech\ntech.redis "R" as R');
+    expect(m.diagnostics.some((d) => d.code === 'DV3002')).toBe(false);
+    expect(m.architecture?.nodes[0]?.icon).toBe('tech.redis');
+  });
+
+  // The combined render of every tech icon in one diagram is locked by the
+  // golden test for examples/arch-tech-stack.dsl (see golden.test.ts). A
+  // 21-node multi-start layout here would contend with the arrange runtime-
+  // budget test under bun's parallel test runner, so we do not re-render it
+  // in this unit suite.
+});
+
 describe('zone presets', () => {
   test('each preset has a border + labelColor', () => {
     for (const [name, p] of Object.entries(ZONE_PRESETS)) {
@@ -95,6 +144,15 @@ describe('zone presets', () => {
 
   test('vpc preset has a badge', () => {
     expect(getZonePreset('vpc')?.badge).toBeDefined();
+  });
+
+  test('gcp/azure zone kinds render their provider badge color (hotfix-09)', () => {
+    const gcp = renderDiagram(parseDiagram('diagram architecture\nzone gcp-cloud "GCP"\nend zone'));
+    expect(gcp).toContain('#4285F4');
+    const azure = renderDiagram(parseDiagram('diagram architecture\nzone azure-cloud "Azure"\nend zone'));
+    expect(azure).toContain('#0078D4');
+    expect(getZonePreset('gcp-project')?.dash).toBe('dashed');
+    expect(getZonePreset('resource-group')?.badge).toBeUndefined();
   });
 
   test('typed zone renders its preset border color', () => {

@@ -80,6 +80,36 @@ export const ZONE_PRESETS: Record<string, ZonePreset> = {
     labelColor: '#CD2264',
     rx: 2,
   },
+  // Google Cloud zone kinds (hotfix-09).
+  'gcp-cloud': {
+    border: '#4285F4',
+    dash: 'solid',
+    badge: { fill: '#4285F4', glyph: 'gcp' },
+    labelColor: '#174EA6',
+    rx: 2,
+  },
+  'gcp-project': {
+    border: '#4285F4',
+    dash: 'dashed',
+    labelColor: '#174EA6',
+    labelItalic: true,
+    rx: 2,
+  },
+  // Azure zone kinds (hotfix-09).
+  'azure-cloud': {
+    border: '#0078D4',
+    dash: 'solid',
+    badge: { fill: '#0078D4', glyph: 'az' },
+    labelColor: '#003F88',
+    rx: 2,
+  },
+  'resource-group': {
+    border: '#0078D4',
+    dash: 'dashed',
+    labelColor: '#003F88',
+    labelItalic: true,
+    rx: 2,
+  },
 };
 
 export function getZonePreset(kind?: string): ZonePreset | undefined {

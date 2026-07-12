@@ -68,4 +68,22 @@ describe('CLI PNG output — font embedding (H1)', () => {
     const ink = inkPixelsIn(png, 0, 0, png.width, png.height);
     expect(ink).toBeGreaterThan(500);
   });
+
+  test('tech-pack icons rasterize with their brand tiles (hotfix-09)', async () => {
+    const dsl = readFileSync(join(examplesDir, 'arch-tech-stack.dsl'), 'utf-8');
+    const svg = renderDiagram(parseDiagram(dsl), 'default');
+    const png = await svgToPng(svg, 2);
+    // Every tech icon is a saturated brand-filled rounded square. Count
+    // "colorful" pixels (high saturation, not near-white/black/grey) to
+    // confirm the tiles survived the rasterizer — the usual breakage point for
+    // gradients/clip-paths. Seven icons render, so expect many hundreds.
+    let colorful = 0;
+    for (let i = 0; i < png.data.length; i += 4) {
+      const r = png.data[i]!, g = png.data[i + 1]!, b = png.data[i + 2]!, a = png.data[i + 3]!;
+      if (a < 128) continue;
+      const max = Math.max(r, g, b), min = Math.min(r, g, b);
+      if (max - min > 60 && max > 60) colorful++;
+    }
+    expect(colorful).toBeGreaterThan(1000);
+  });
 });
