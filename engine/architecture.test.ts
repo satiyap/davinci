@@ -232,6 +232,10 @@ describe('H4 — edge routing quality (repro + every arch-* example)', () => {
       else expect(violations).toBeLessThanOrEqual(2);
     });
 
+    test(`${c.name}: no segment enters a zone containing neither endpoint (V6)`, () => {
+      expect(c.layout.routedScore.zoneHits).toBe(0);
+    });
+
     test(`${c.name}: no node side has two edges attached at the same point`, () => {
       const seen = new Map<string, Set<string>>();
       const key = (x: number, y: number) => `${Math.round(x)},${Math.round(y)}`;
@@ -248,6 +252,44 @@ describe('H4 — edge routing quality (repro + every arch-* example)', () => {
       }
     });
   }
+});
+
+describe('V6 — zone-legal routing (edges avoid zones foreign to both endpoints)', () => {
+  test('edge to an external node routes around a nested sibling zone', () => {
+    // Q sits outside every zone; API is in Core, Store in Core/Data. The
+    // API <-> Q edge may cross Core's border (API lives there) but must not
+    // pass through the Data box, whose only relation to the edge is being in
+    // the way. Regression: the events run used to cut straight through Data.
+    const m = arch(`direction LR
+person User
+queue Q
+zone "Edge"
+  app "Web" as Web
+end zone
+zone "Core"
+  service "API" as API
+  zone "Data"
+    database "Store" as Store
+  end zone
+end zone
+User -> Web: HTTPS
+Web -> API: REST
+API -> Store: SQL
+API <-> Q: events`);
+    const L = layoutArchitecture(m);
+    expect(L.routedScore.zoneHits).toBe(0);
+    const dataId = m.zones.find((z) => z.label === 'Data')!.id;
+    const data = L.zoneBoxes.get(dataId)!;
+    const events = L.edgeRoutes.find((r) => r.edge.from === 'API' && r.edge.to === 'Q')!;
+    for (let i = 0; i < events.points.length - 1; i++) {
+      const a = events.points[i]!, b = events.points[i + 1]!;
+      const inside = Math.max(a.x, b.x) > data.x + 0.5
+        && Math.min(a.x, b.x) < data.x + data.w - 0.5
+        && Math.max(a.y, b.y) > data.y + 0.5
+        && Math.min(a.y, b.y) < data.y + data.h - 0.5;
+      expect(inside).toBe(false);
+    }
+  });
 });
 
 describe('Hotfix 02 — architecture style tokens (S1/S3)', () => {
@@ -346,8 +388,10 @@ describe('H5 — compaction, balance, shape-true containment', () => {
     for (const z of layout.zoneBoxes.values()) { minY = Math.min(minY, z.y); maxY = Math.max(maxY, z.y + z.h); }
     const ratio = (maxY - minY) / layout.height;
     // A dedicated perimeter corridor intentionally reserves a narrow strip
-    // outside the zones for the CDN -> Viewer feedback edge.
-    expect(ratio).toBeGreaterThanOrEqual(0.78);
+    // outside the zones for the CDN -> Viewer feedback edge. V6 zone legality
+    // routes a few more pass-through edges up there (instead of cutting
+    // through foreign zones), widening the strip slightly.
+    expect(ratio).toBeGreaterThanOrEqual(0.75);
   });
 
   test('OTT: shape-true bboxes stay inside their zone (Session fully inside)', () => {

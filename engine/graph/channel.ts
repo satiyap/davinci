@@ -188,6 +188,29 @@ export function planEdges(
 
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
 
+  // ── Zone legality (V6) ──────────────────────────────────────────────────────
+  //    An edge may enter a zone's box only when one of its endpoints lives
+  //    inside that zone. Containment is geometric, so nesting works for free:
+  //    a node in a child zone is inside every ancestor. Every other zone is
+  //    forbidden territory for that edge's segments.
+  const zoneContainsRect = (z: ZoneRect, r: Rect): boolean =>
+    r.x >= z.x - 0.01 && r.x + r.w <= z.x + z.w + 0.01
+    && r.y >= z.y - 0.01 && r.y + r.h <= z.y + z.h + 0.01;
+  const forbiddenZones = (src: PlacedNode, dst: PlacedNode): ZoneRect[] =>
+    zones.filter((z) => !zoneContainsRect(z, src) && !zoneContainsRect(z, dst));
+  const segHitsZone = (a: Pt, b: Pt, z: ZoneRect): boolean => {
+    const loX = Math.min(a.x, b.x), hiX = Math.max(a.x, b.x);
+    const loY = Math.min(a.y, b.y), hiY = Math.max(a.y, b.y);
+    return hiX > z.x + 0.5 && loX < z.x + z.w - 0.5
+      && hiY > z.y + 0.5 && loY < z.y + z.h - 0.5;
+  };
+  const polyHitsZones = (pts: Pt[], forb: ZoneRect[]): boolean => {
+    for (let i = 0; i < pts.length - 1; i++) {
+      for (const z of forb) if (segHitsZone(pts[i]!, pts[i + 1]!, z)) return true;
+    }
+    return false;
+  };
+
   const portZone = (id: string, side: Side): { lo: number; hi: number } | null => {
     if (ctx.portZone) {
       const z = ctx.portZone(id, side);
@@ -273,12 +296,61 @@ export function planEdges(
       prevEnd = start + col.width;
     }
     // Re-fit zones (innermost first — `fits` is sorted by area ascending).
-    for (const f of fits) {
-      if (f.items.length === 0) continue;
-      const lo = Math.min(...f.items.map((r) => mLo(r))) - f.padLo;
-      const hi = Math.max(...f.items.map((r) => mHi(r))) + f.padHi;
-      setMLo(f.zone, lo);
-      setMHi(f.zone, hi);
+    const refitZones = () => {
+      for (const f of fits) {
+        if (f.items.length === 0) continue;
+        const lo = Math.min(...f.items.map((r) => mLo(r))) - f.padLo;
+        const hi = Math.max(...f.items.map((r) => mHi(r))) + f.padHi;
+        setMLo(f.zone, lo);
+        setMHi(f.zone, hi);
+      }
+    };
+    refitZones();
+
+    // V6 — a column of zone-outsiders must clear the re-fitted zone borders,
+    // not just the previous node band: zone padding extends past the band, and
+    // a column placed MIN_COL_GAP from the band can overlap the border itself.
+    // Once a node sits inside (or flush against) a foreign zone box, the
+    // channel between them has no corridor outside the zone and every
+    // pass-through edge is forced to intrude. Shifts carry rightward so the
+    // column order is preserved; zones are re-fitted after each sweep.
+    for (let iter = 0; iter < 3; iter++) {
+      const inside = new Map<ZoneRect, Set<PlacedNode>>();
+      for (const f of fits) {
+        inside.set(f.zone, new Set(nodes.filter((n) => contains(f.zone, n))));
+      }
+      let carry = 0;
+      for (const col of cols) {
+        if (carry > 0.5) {
+          for (const m of col.members) {
+            const size = mHi(m) - mLo(m);
+            setMLo(m, mLo(m) + carry);
+            setMHi(m, mLo(m) + size);
+          }
+        }
+        let need = 0;
+        for (const f of fits) {
+          const z = f.zone;
+          const members = inside.get(z)!;
+          for (const m of col.members) {
+            if (members.has(m)) continue;
+            if (!(cLo(m) < cHi(z) && cLo(z) < cHi(m))) continue;
+            if (mLo(m) >= mLo(z) && mLo(m) < mHi(z) + MIN_COL_GAP) {
+              need = Math.max(need, mHi(z) + MIN_COL_GAP - mLo(m));
+            }
+          }
+        }
+        if (need > 0.5) {
+          for (const m of col.members) {
+            const size = mHi(m) - mLo(m);
+            setMLo(m, mLo(m) + need);
+            setMHi(m, mLo(m) + size);
+          }
+          carry += need;
+        }
+      }
+      if (carry <= 0.5) break;
+      refitZones();
     }
   };
 
@@ -410,8 +482,89 @@ export function planEdges(
     return true;
   };
 
+  /** V6 — the track window for one edge's segment in a carrier, excluding any
+   *  zone foreign to that edge. Starts from the carrier's raw gap (NOT its
+   *  global border-free window — that one may itself sit inside a zone this
+   *  edge must avoid), removes the keep-out band around every zone border plus
+   *  the full track-axis span of each forbidden zone overlapping the segment's
+   *  run, intersects with the member's port/junction needs, and keeps the
+   *  largest surviving subinterval. When nothing survives, the unrestricted
+   *  window is returned — the intrusion then surfaces in scoring instead of
+   *  breaking track packing. */
+  const zoneFreeWin = (
+    p: EdgePlan, c: Carrier,
+    needLo: number, needHi: number, runLo: number, runHi: number,
+  ): [number, number] => {
+    const dflt: [number, number] = [Math.max(needLo, c.winLo), Math.min(needHi, c.winHi)];
+    if (c.outer !== null) return dflt; // outer corridors lie outside every zone box
+    const tLo = (z: ZoneRect) => (c.axis === 'main' ? mLo(z) : cLo(z));
+    const tHi = (z: ZoneRect) => (c.axis === 'main' ? mHi(z) : cHi(z));
+    const forb = forbiddenZones(p.src, p.dst).filter((z) => {
+      const zRunLo = c.axis === 'main' ? cLo(z) : mLo(z);
+      const zRunHi = c.axis === 'main' ? cHi(z) : mHi(z);
+      return zRunHi > runLo + 0.5 && zRunLo < runHi - 0.5;
+    });
+    if (forb.length === 0) return dflt;
+    const K = BORDER_KEEPOUT + 0.5;
+    const lo = Math.max(c.lo + BORDER_KEEPOUT, needLo);
+    const hi = Math.min(c.hi - BORDER_KEEPOUT, needHi);
+    if (lo > hi) return dflt;
+    const blocked: [number, number][] = [];
+    for (const z of forb) blocked.push([tLo(z) - K, tHi(z) + K]);
+    for (const z of zones) blocked.push([tLo(z) - K, tLo(z) + K], [tHi(z) - K, tHi(z) + K]);
+    blocked.sort((a, b) => a[0] - b[0]);
+    let bestLo = lo, bestHi = lo - 1, cur = lo;
+    for (const [bLo, bHi] of blocked) {
+      const end = Math.min(hi, bLo);
+      if (end - cur > bestHi - bestLo) { bestLo = cur; bestHi = end; }
+      cur = Math.max(cur, bHi);
+    }
+    if (hi - cur > bestHi - bestLo) { bestLo = cur; bestHi = hi; }
+    return bestHi >= bestLo ? [bestLo, bestHi] : dflt;
+  };
+
+  /** Estimated track position for one edge in a carrier, preferring the
+   *  zone-legal window over the carrier's global one. */
+  const carrierEstFor = (p: EdgePlan, c: Carrier, runLo: number, runHi: number): number => {
+    const [wLo, wHi] = zoneFreeWin(p, c, -INF, INF, runLo, runHi);
+    if (wLo <= wHi && wLo > -INF && wHi < INF) return (wLo + wHi) / 2;
+    return carrierEst(c);
+  };
+
   // ── Classification ─────────────────────────────────────────────────────────
   const sideOverride = new Map<string, Side>();
+
+  /** Estimated port point (side center clamped into the legal port zone) for
+   *  chain-legality simulation before port groups exist. */
+  const estPort = (node: PlacedNode, side: Side): Pt => {
+    const vert = isVertSide(side);
+    let pos = vert ? node.y + node.h / 2 : node.x + node.w / 2;
+    const zone = portZone(node.id, side);
+    if (zone) pos = Math.max(zone.lo, Math.min(zone.hi, pos));
+    return portPoint(node.id, side, pos);
+  };
+
+  /** Simulated polyline of a 3-carrier chain at per-edge estimated track
+   *  positions — mirrors emitRoutes' 3-chain shape (V6 zone-legality probe). */
+  const simChain3 = (p: EdgePlan, c0: Carrier, c1: Carrier, c2: Carrier): Pt[] => {
+    const S = estPort(p.src, p.s.side), D = estPort(p.dst, p.d.side);
+    const sm = ptMain(S), dm = ptMain(D), sc = ptCross(S), dc = ptCross(D);
+    if (c0.axis === 'main') {
+      const t1 = carrierEstFor(p, c1, Math.min(sm, dm), Math.max(sm, dm));
+      const t0 = carrierEstFor(p, c0, Math.min(sc, t1), Math.max(sc, t1));
+      const t2 = carrierEstFor(p, c2, Math.min(dc, t1), Math.max(dc, t1));
+      return [S, mkPt(t0, sc), mkPt(t0, t1), mkPt(t2, t1), mkPt(t2, dc), D];
+    }
+    const t1 = carrierEstFor(p, c1, Math.min(sc, dc), Math.max(sc, dc));
+    const t0 = carrierEstFor(p, c0, Math.min(sm, t1), Math.max(sm, t1));
+    const t2 = carrierEstFor(p, c2, Math.min(dm, t1), Math.max(dm, t1));
+    return [S, mkPt(sm, t0), mkPt(t1, t0), mkPt(t1, t2), mkPt(dm, t2), D];
+  };
+
+  /** Flat cost penalty for a bridge whose simulated route cuts a forbidden
+   *  zone: legal bridges always win, but when every option intrudes the
+   *  cheapest violation is still taken (minimize-intrusion fallback). */
+  const ZONE_PENALTY = 100000;
 
   const classify = () => {
     for (const p of plans) {
@@ -440,6 +593,7 @@ export function planEdges(
 
       const sc = attachCarrier(p.src, p.s.side);
       const dc = attachCarrier(p.dst, p.d.side);
+      const forb = forbiddenZones(p.src, p.dst);
       if (sc === dc) { p.chain = [sc]; continue; }
 
       // Long horizontal edges: prefer a single free-lane Z through one of the
@@ -462,13 +616,16 @@ export function planEdges(
         let found = -1;
         for (const ci of cands) {
           const c = carriers[ci]!;
-          const t = carrierEst(c);
+          const t = carrierEstFor(p, c, Math.min(scEst, dcEst), Math.max(scEst, dcEst));
           const sm = p.s.side === FWD ? mHi(p.src) : mLo(p.src);
           const dm = p.d.side === BWD ? mLo(p.dst) : mHi(p.dst);
-          if (laneFree(sm, t, scEst, [p.src, p.dst]) && laneFree(t, dm, dcEst, [p.src, p.dst])) {
-            found = ci;
-            break;
-          }
+          if (!laneFree(sm, t, scEst, [p.src, p.dst]) || !laneFree(t, dm, dcEst, [p.src, p.dst])) continue;
+          // V6 — a lane free of nodes may still cut a zone neither endpoint
+          // belongs to; simulate the Z and reject the candidate if it does.
+          const sim = [mkPt(sm, scEst), mkPt(t, scEst), mkPt(t, dcEst), mkPt(dm, dcEst)];
+          if (forb.length > 0 && polyHitsZones(sim, forb)) continue;
+          found = ci;
+          break;
         }
         if (found >= 0) { p.chain = [found]; continue; }
       }
@@ -485,12 +642,19 @@ export function planEdges(
       const longFeedback = !!ctx.optimize
         && p.s.side === BWD && p.d.side === FWD
         && Math.abs(sb - db) >= 3;
+      const runLo = bridgeAxis === 'cross'
+        ? Math.min(mLo(p.src), mLo(p.dst)) : Math.min(cLo(p.src), cLo(p.dst));
+      const runHi = bridgeAxis === 'cross'
+        ? Math.max(mHi(p.src), mHi(p.dst)) : Math.max(cHi(p.src), cHi(p.dst));
       for (const c of carriers) {
         if (c.axis !== bridgeAxis) continue;
         if (longFeedback && c.outer === null) continue;
-        const t = carrierEst(c);
-        const cost = Math.abs(t - sRef) + Math.abs(t - dRef)
+        const t = carrierEstFor(p, c, runLo, runHi);
+        let cost = Math.abs(t - sRef) + Math.abs(t - dRef)
           + (c.outer && !longFeedback ? OUTER_PENALTY : 0);
+        // V6 — bridges whose simulated route cuts a forbidden zone only win
+        // when no clean bridge exists at all.
+        if (forb.length > 0 && polyHitsZones(simChain3(p, A, c, B), forb)) cost += ZONE_PENALTY;
         if (cost < bestCost - 0.5) { bestCost = cost; best = c.index; }
       }
       p.chain = best >= 0 ? [sc, best, dc] : [sc, dc];
@@ -640,11 +804,14 @@ export function planEdges(
         } else {
           orderKey = dirSign(p.s.side) * dAlong;
         }
+        const lo1 = Math.min(sAlong, dAlong), hi1 = Math.max(sAlong, dAlong);
+        const [wLo1, wHi1] = zoneFreeWin(
+          p, c, Math.max(sWin[0], dWin[0]), Math.min(sWin[1], dWin[1]), lo1, hi1,
+        );
         members.push({
           ei: p.ei, carrier: c.index,
-          winLo: Math.max(Math.max(sWin[0], dWin[0]), c.winLo),
-          winHi: Math.min(Math.min(sWin[1], dWin[1]), c.winHi),
-          lo: Math.min(sAlong, dAlong), hi: Math.max(sAlong, dAlong),
+          winLo: wLo1, winHi: wHi1,
+          lo: lo1, hi: hi1,
           orderKey,
         });
         continue;
@@ -657,10 +824,12 @@ export function planEdges(
         const win = portNeed(p.s.side, sAxisVal(p.s.side), JETTY);
         const sAlong = c0.axis === 'main' ? spc : spm;
         const [jLo, jHi] = junction(p.ei, mid ?? cN);
+        const lo = Math.min(sAlong, jLo), hi = Math.max(sAlong, jHi);
+        const [wLo, wHi] = zoneFreeWin(p, c0, win[0], win[1], lo, hi);
         members.push({
           ei: p.ei, carrier: c0.index,
-          winLo: Math.max(win[0], c0.winLo), winHi: Math.min(win[1], c0.winHi),
-          lo: Math.min(sAlong, jLo), hi: Math.max(sAlong, jHi),
+          winLo: wLo, winHi: wHi,
+          lo, hi,
           orderKey: dirSign(p.s.side) * (jLo + jHi) / 2,
         });
       }
@@ -668,10 +837,12 @@ export function planEdges(
         const win = portNeed(p.d.side, dAxisVal(p.d.side), LANDING);
         const dAlong = cN.axis === 'main' ? dpc : dpm;
         const [jLo, jHi] = junction(p.ei, mid ?? c0);
+        const lo = Math.min(dAlong, jLo), hi = Math.max(dAlong, jHi);
+        const [wLo, wHi] = zoneFreeWin(p, cN, win[0], win[1], lo, hi);
         members.push({
           ei: p.ei, carrier: cN.index,
-          winLo: Math.max(win[0], cN.winLo), winHi: Math.min(win[1], cN.winHi),
-          lo: Math.min(dAlong, jLo), hi: Math.max(dAlong, jHi),
+          winLo: wLo, winHi: wHi,
+          lo, hi,
           // The landing leg approaches the port against its side direction.
           orderKey: -dirSign(p.d.side) * dAlong,
         });
@@ -679,10 +850,12 @@ export function planEdges(
       if (mid && mid.axis === axis) {
         const [aLo, aHi] = junction(p.ei, c0);
         const [bLo, bHi] = junction(p.ei, cN);
+        const lo = Math.min(aLo, bLo), hi = Math.max(aHi, bHi);
+        const [wLo, wHi] = zoneFreeWin(p, mid, -INF, INF, lo, hi);
         members.push({
           ei: p.ei, carrier: mid.index,
-          winLo: mid.winLo, winHi: mid.winHi,
-          lo: Math.min(aLo, bLo), hi: Math.max(aHi, bHi),
+          winLo: wLo, winHi: wHi,
+          lo, hi,
           orderKey: mid.axis === 'main' ? (spm + dpm) / 2 : (spc + dpc) / 2,
         });
       }
@@ -984,7 +1157,13 @@ export function planEdges(
       if (Math.abs(d) > Math.max(straightShiftLimit(p.src), straightShiftLimit(p.dst))) continue;
       const sb = bandOf.get(p.src.id)!, db = bandOf.get(p.dst.id)!;
       if (Math.abs(sb - db) > 1 && !laneFree(ptMain(S), ptMain(D), ptCross(S), [p.src, p.dst])) continue;
-      if (tryShiftNode(p.dst, d) || tryShiftNode(p.src, -d)) {
+      // V6 — a straightened lane must not cut a zone foreign to both endpoints
+      // (the lane lands at the stationary node's cross coordinate).
+      const forb = forbiddenZones(p.src, p.dst);
+      const zoneClearAt = (cross: number): boolean =>
+        !polyHitsZones([mkPt(ptMain(S), cross), mkPt(ptMain(D), cross)], forb);
+      if ((zoneClearAt(ptCross(S)) && tryShiftNode(p.dst, d))
+        || (zoneClearAt(ptCross(D)) && tryShiftNode(p.src, -d))) {
         committed.add(p.src);
         committed.add(p.dst);
       }
@@ -1020,9 +1199,15 @@ export function planEdges(
       const jog = c.axis === 'main' ? ptCross(D) - ptCross(S) : ptMain(D) - ptMain(S);
       const sb = bandOf.get(p.src.id)!, db = bandOf.get(p.dst.id)!;
       const isLong = c.axis === 'main' && Math.abs(sb - db) > 1;
-      const laneOk = (cross: number): boolean => {
+      const forb = forbiddenZones(p.src, p.dst);
+      const laneOk = (t: number): boolean => {
+        // V6 — even a short straight lane may not cut a foreign zone.
+        const lane = c.axis === 'main'
+          ? [mkPt(ptMain(S), t), mkPt(ptMain(D), t)]
+          : [mkPt(t, ptCross(S)), mkPt(t, ptCross(D))];
+        if (forb.length > 0 && polyHitsZones(lane, forb)) return false;
         if (!isLong) return true;
-        return laneFree(ptMain(S), ptMain(D), cross, [p.src, p.dst]);
+        return laneFree(ptMain(S), ptMain(D), t, [p.src, p.dst]);
       };
       if (Math.abs(jog) < 0.25) {
         if (laneOk(c.axis === 'main' ? ptCross(S) : ptMain(S))) { p.straight = true; markLocked(p); }
@@ -1143,7 +1328,12 @@ export function planEdges(
 
   let routes = emitRoutes();
 
-  interface ConflictScore { nodeHits: number; overlaps: number; crossings: number; bends: number; length: number; }
+  // V6 — zone geometry is final here; freeze each edge's forbidden set once.
+  const forbByEi = new Map<number, ZoneRect[]>(
+    plans.map((p) => [p.ei, forbiddenZones(p.src, p.dst)]),
+  );
+
+  interface ConflictScore { nodeHits: number; zoneHits: number; overlaps: number; crossings: number; bends: number; length: number; }
   const conflictScore = (candidateRoutes: PlannedRoute[]): ConflictScore => {
     interface Seg { edge: number; vert: boolean; track: number; lo: number; hi: number; }
     const segs: Seg[] = [];
@@ -1161,8 +1351,9 @@ export function planEdges(
         });
       }
     }
-    let nodeHits = 0, overlaps = 0, crossings = 0;
+    let nodeHits = 0, zoneHits = 0, overlaps = 0, crossings = 0;
     for (const r of candidateRoutes) {
+      const forb = forbByEi.get(r.index) ?? [];
       for (let i = 0; i < r.points.length - 1; i++) {
         const a = r.points[i]!, b = r.points[i + 1]!;
         const loX = Math.min(a.x, b.x), hiX = Math.max(a.x, b.x);
@@ -1172,6 +1363,7 @@ export function planEdges(
           if (hiX > n.x + 0.5 && loX < n.x + n.w - 0.5
             && hiY > n.y + 0.5 && loY < n.y + n.h - 0.5) nodeHits++;
         }
+        for (const z of forb) if (segHitsZone(a, b, z)) zoneHits++;
       }
     }
     for (let i = 0; i < segs.length; i++) {
@@ -1188,14 +1380,15 @@ export function planEdges(
         }
       }
     }
-    return { nodeHits, overlaps, crossings, bends, length };
+    return { nodeHits, zoneHits, overlaps, crossings, bends, length };
   };
   const betterConflict = (a: ConflictScore, b: ConflictScore): boolean =>
     a.nodeHits < b.nodeHits
-    || (a.nodeHits === b.nodeHits && (a.overlaps < b.overlaps
-      || (a.overlaps === b.overlaps && (a.crossings < b.crossings
-        || (a.crossings === b.crossings && (a.bends < b.bends
-          || (a.bends === b.bends && a.length < b.length)))))));
+    || (a.nodeHits === b.nodeHits && (a.zoneHits < b.zoneHits
+      || (a.zoneHits === b.zoneHits && (a.overlaps < b.overlaps
+        || (a.overlaps === b.overlaps && (a.crossings < b.crossings
+          || (a.crossings === b.crossings && (a.bends < b.bends
+            || (a.bends === b.bends && a.length < b.length)))))))));
 
   if (ctx.optimize) {
     let best = conflictScore(routes);

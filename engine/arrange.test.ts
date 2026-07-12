@@ -54,9 +54,12 @@ describe('H2 — cycle breaking uses declaration-order DFS roots', () => {
     expect(Number.isFinite(L.routedScore.crossings)).toBe(true);
     expect(Number.isFinite(L.routedScore.length)).toBe(true);
     expect(L.routedScore.nodeHits).toBe(0);
+    // V6 — no edge may pass through a zone that contains neither endpoint.
+    expect(L.routedScore.zoneHits).toBe(0);
     expect(L.routedScore.overlaps).toBe(0);
-    // Regression baseline before crossing-aware tracks/ports was 28.
-    expect(L.routedScore.crossings).toBeLessThanOrEqual(13);
+    // Regression baseline before crossing-aware tracks/ports was 28; zone
+    // legality (V6) trades a couple of crossings for zoneHits = 0.
+    expect(L.routedScore.crossings).toBeLessThanOrEqual(16);
   });
 
   test('OTT long feedback edge uses a perimeter corridor', () => {
@@ -75,12 +78,23 @@ describe('H2 — cycle breaking uses declaration-order DFS roots', () => {
     expect(hasOuterRun).toBe(true);
   });
 
-  test('OTT aligns Playback -> CDN through scored external-node translation', () => {
+  test('OTT routes Playback -> CDN around the Data Stores zone (V6)', () => {
+    // A straight Playback -> CDN would cut through Data Stores, which contains
+    // neither endpoint; zone legality forces the route around it instead.
     const m = parseArchitecture(repro('ott-streaming.dsl').replace(/^diagram architecture\n/, ''));
     const L = layoutArchitecture(m);
     const route = L.edgeRoutes.find((r) => r.edge.from === 'Playback' && r.edge.to === 'CDN');
     expect(route).toBeDefined();
-    expect(route!.points).toHaveLength(2);
+    const dataId = m.zones.find((z) => z.label === 'Data Stores')!.id;
+    const data = L.zoneBoxes.get(dataId)!;
+    for (let i = 0; i < route!.points.length - 1; i++) {
+      const a = route!.points[i]!, b = route!.points[i + 1]!;
+      const inside = Math.max(a.x, b.x) > data.x + 0.5
+        && Math.min(a.x, b.x) < data.x + data.w - 0.5
+        && Math.max(a.y, b.y) > data.y + 0.5
+        && Math.min(a.y, b.y) < data.y + data.h - 0.5;
+      expect(inside).toBe(false);
+    }
   });
 
   test('OTT preserves existing API Gateway -> Auth straightness', () => {

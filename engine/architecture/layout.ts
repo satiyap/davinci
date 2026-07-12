@@ -172,7 +172,7 @@ function containerHash(container: string | undefined): number {
   return h;
 }
 
-function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSeed: ArrangeSeedPlan): ArchitectureLayout {
+export function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSeed: ArrangeSeedPlan): ArchitectureLayout {
   const { nodes, edges, zones, hints, direction, title } = model;
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const zoneMap = new Map(zones.map((z) => [z.id, z]));
@@ -337,6 +337,73 @@ function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSeed: Arra
       nodeRects.set(id, { id, x: p.x, y: p.y, w: nodeSizes.get(id)!.w, h: nodeSizes.get(id)!.h, clearance: personClearance(id) });
     }
   }
+
+  // Keep a full visual corridor between root-zone borders and uncontained
+  // nodes. Runs BEFORE routing (so the channel planner sees the corridor and
+  // can allocate zone-legal tracks in it — V6) and again after (router-driven
+  // zone growth can re-consume the gap and leave an arrowhead visually pinched
+  // against the zone boundary). When routes exist, moving a node also
+  // translates its endpoint and the adjacent orthogonal approach segment.
+  const ROOT_EXTERNAL_GAP = 40;
+  const belongsToRoot = (nodeId: string, rootId: string): boolean => {
+    let zoneId = nodeMap.get(nodeId)?.zoneId;
+    while (zoneId) {
+      if (zoneId === rootId) return true;
+      zoneId = zoneMap.get(zoneId)?.parentId;
+    }
+    return false;
+  };
+  const separateExternals = (routes: ArchEdgeRoute[]): boolean => {
+    const rootBoxes = zones
+      .filter((z) => !z.parentId)
+      .map((z) => zoneBoxes.get(z.id))
+      .filter((z): z is ArchZoneBox => !!z);
+    let moved = false;
+    for (const n of nodes.filter((node) => !node.zoneId)) {
+      const rect = nodeRects.get(n.id);
+      if (!rect) continue;
+      let delta = 0;
+      for (const zone of rootBoxes) {
+        const crossOverlap = direction === 'LR'
+          ? rect.y < zone.y + zone.h && zone.y < rect.y + rect.h
+          : rect.x < zone.x + zone.w && zone.x < rect.x + rect.w;
+        if (!crossOverlap) continue;
+        const rootId = zone.id;
+        const wantsAfter = edges.some((e) => e.to === n.id && belongsToRoot(e.from, rootId));
+        const wantsBefore = edges.some((e) => e.from === n.id && belongsToRoot(e.to, rootId));
+        if (direction === 'LR') {
+          if (rect.x >= zone.x + zone.w) delta = Math.max(delta, zone.x + zone.w + ROOT_EXTERNAL_GAP - rect.x);
+          else if (rect.x + rect.w <= zone.x) delta = Math.min(delta, zone.x - ROOT_EXTERNAL_GAP - (rect.x + rect.w));
+          else if (wantsAfter && !wantsBefore) delta = Math.max(delta, zone.x + zone.w + ROOT_EXTERNAL_GAP - rect.x);
+          else if (wantsBefore && !wantsAfter) delta = Math.min(delta, zone.x - ROOT_EXTERNAL_GAP - (rect.x + rect.w));
+        } else {
+          if (rect.y >= zone.y + zone.h) delta = Math.max(delta, zone.y + zone.h + ROOT_EXTERNAL_GAP - rect.y);
+          else if (rect.y + rect.h <= zone.y) delta = Math.min(delta, zone.y - ROOT_EXTERNAL_GAP - (rect.y + rect.h));
+          else if (wantsAfter && !wantsBefore) delta = Math.max(delta, zone.y + zone.h + ROOT_EXTERNAL_GAP - rect.y);
+          else if (wantsBefore && !wantsAfter) delta = Math.min(delta, zone.y - ROOT_EXTERNAL_GAP - (rect.y + rect.h));
+        }
+      }
+      if (Math.abs(delta) < 0.5) continue;
+      if (direction === 'LR') rect.x += delta; else rect.y += delta;
+      for (const route of routes) {
+        if (route.points.length < 2) continue;
+        if (route.edge.from === n.id) {
+          if (direction === 'LR') route.points[0]!.x += delta;
+          else route.points[0]!.y += delta;
+          route.points = collapseRoute(route.points);
+        }
+        if (route.edge.to === n.id) {
+          const last = route.points.length - 1;
+          if (direction === 'LR') route.points[last]!.x += delta;
+          else route.points[last]!.y += delta;
+          route.points = collapseRoute(route.points);
+        }
+      }
+      moved = true;
+    }
+    return moved;
+  };
+  separateExternals([]);
 
   // 5. Edge routing in absolute space via the channel planner (Hotfix 05):
   //    every edge's middle section travels an allocated track in an explicit
@@ -611,68 +678,9 @@ function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSeed: Arra
     }
   }
 
-  // Keep a full visual corridor between root-zone borders and uncontained
-  // nodes. Router-driven zone growth can otherwise consume the original item
-  // gap and leave an arrowhead visually pinched against the zone boundary.
-  // This is a generic post-routing separation constraint; moving a node also
-  // translates the endpoint and its adjacent orthogonal approach segment.
-  const ROOT_EXTERNAL_GAP = 40;
-  const rootBoxes = zones
-    .filter((z) => !z.parentId)
-    .map((z) => zoneBoxes.get(z.id))
-    .filter((z): z is ArchZoneBox => !!z);
-  let externalMoved = false;
-  const belongsToRoot = (nodeId: string, rootId: string): boolean => {
-    let zoneId = nodeMap.get(nodeId)?.zoneId;
-    while (zoneId) {
-      if (zoneId === rootId) return true;
-      zoneId = zoneMap.get(zoneId)?.parentId;
-    }
-    return false;
-  };
-  for (const n of nodes.filter((node) => !node.zoneId)) {
-    const rect = nodeRects.get(n.id);
-    if (!rect) continue;
-    let delta = 0;
-    for (const zone of rootBoxes) {
-      const crossOverlap = direction === 'LR'
-        ? rect.y < zone.y + zone.h && zone.y < rect.y + rect.h
-        : rect.x < zone.x + zone.w && zone.x < rect.x + rect.w;
-      if (!crossOverlap) continue;
-      const rootId = zone.id;
-      const wantsAfter = edges.some((e) => e.to === n.id && belongsToRoot(e.from, rootId));
-      const wantsBefore = edges.some((e) => e.from === n.id && belongsToRoot(e.to, rootId));
-      if (direction === 'LR') {
-        if (rect.x >= zone.x + zone.w) delta = Math.max(delta, zone.x + zone.w + ROOT_EXTERNAL_GAP - rect.x);
-        else if (rect.x + rect.w <= zone.x) delta = Math.min(delta, zone.x - ROOT_EXTERNAL_GAP - (rect.x + rect.w));
-        else if (wantsAfter && !wantsBefore) delta = Math.max(delta, zone.x + zone.w + ROOT_EXTERNAL_GAP - rect.x);
-        else if (wantsBefore && !wantsAfter) delta = Math.min(delta, zone.x - ROOT_EXTERNAL_GAP - (rect.x + rect.w));
-      } else {
-        if (rect.y >= zone.y + zone.h) delta = Math.max(delta, zone.y + zone.h + ROOT_EXTERNAL_GAP - rect.y);
-        else if (rect.y + rect.h <= zone.y) delta = Math.min(delta, zone.y - ROOT_EXTERNAL_GAP - (rect.y + rect.h));
-        else if (wantsAfter && !wantsBefore) delta = Math.max(delta, zone.y + zone.h + ROOT_EXTERNAL_GAP - rect.y);
-        else if (wantsBefore && !wantsAfter) delta = Math.min(delta, zone.y - ROOT_EXTERNAL_GAP - (rect.y + rect.h));
-      }
-    }
-    if (Math.abs(delta) < 0.5) continue;
-    if (direction === 'LR') rect.x += delta; else rect.y += delta;
-    for (const route of edgeRoutes) {
-      if (route.points.length < 2) continue;
-      if (route.edge.from === n.id) {
-        if (direction === 'LR') route.points[0]!.x += delta;
-        else route.points[0]!.y += delta;
-        route.points = collapseRoute(route.points);
-      }
-      if (route.edge.to === n.id) {
-        const last = route.points.length - 1;
-        if (direction === 'LR') route.points[last]!.x += delta;
-        else route.points[last]!.y += delta;
-        route.points = collapseRoute(route.points);
-      }
-    }
-    externalMoved = true;
-  }
-  if (externalMoved) {
+  // Re-run the corridor separation: router-driven zone growth may have
+  // consumed the pre-routing gap between root-zone borders and externals.
+  if (separateExternals(edgeRoutes)) {
     const allPts = edgeRoutes.map((r) => r.points);
     for (const route of edgeRoutes) {
       if (!route.edge.label || route.labelW <= 0) continue;
@@ -756,6 +764,7 @@ function layoutArchitectureCandidate(model: ArchitectureModel, arrangeSeed: Arra
 
 export interface RoutedScore {
   nodeHits: number;
+  zoneHits: number;
   overlaps: number;
   crossings: number;
   bends: number;
@@ -765,6 +774,7 @@ export interface RoutedScore {
 
 function compareRoutedScore(a: RoutedScore, b: RoutedScore): number {
   return a.nodeHits - b.nodeHits
+    || a.zoneHits - b.zoneHits
     || a.overlaps - b.overlaps
     || a.crossings - b.crossings
     || a.bends - b.bends
@@ -775,23 +785,35 @@ function compareRoutedScore(a: RoutedScore, b: RoutedScore): number {
 /** Score the actual emitted orthogonal polylines. Incident endpoints are not
  * crossings; positive-length collinear sharing is an overlap and ranks above
  * a point crossing. Segments passing through unrelated node interiors are the
- * highest-cost defect. */
+ * highest-cost defect; segments inside a zone that contains neither endpoint
+ * (V6 zone legality — containment is geometric, so nesting works) rank next. */
 function scoreRoutedLayout(layout: ArchitectureLayout): RoutedScore {
   interface Seg { edge: number; a: Pt; b: Pt; vert: boolean; }
   const segs: Seg[] = [];
-  let bends = 0, length = 0, nodeHits = 0;
+  let bends = 0, length = 0, nodeHits = 0, zoneHits = 0;
+  const zoneList = [...layout.zoneBoxes.values()];
+  const rectInZone = (r: ArchNodeRect | undefined, z: ArchZoneBox): boolean =>
+    !!r && r.x >= z.x - 0.01 && r.x + r.w <= z.x + z.w + 0.01
+    && r.y >= z.y - 0.01 && r.y + r.h <= z.y + z.h + 0.01;
   layout.edgeRoutes.forEach((route, edge) => {
+    const srcRect = layout.nodeRects.get(route.edge.from);
+    const dstRect = layout.nodeRects.get(route.edge.to);
+    const forbidden = zoneList.filter((z) => !rectInZone(srcRect, z) && !rectInZone(dstRect, z));
     bends += Math.max(0, route.points.length - 2);
     for (let i = 0; i < route.points.length - 1; i++) {
       const a = route.points[i]!, b = route.points[i + 1]!;
       length += Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
       segs.push({ edge, a, b, vert: Math.abs(a.x - b.x) < 0.25 });
+      const loX = Math.min(a.x, b.x), hiX = Math.max(a.x, b.x);
+      const loY = Math.min(a.y, b.y), hiY = Math.max(a.y, b.y);
       for (const r of layout.nodeRects.values()) {
         if (r.id === route.edge.from || r.id === route.edge.to) continue;
-        const loX = Math.min(a.x, b.x), hiX = Math.max(a.x, b.x);
-        const loY = Math.min(a.y, b.y), hiY = Math.max(a.y, b.y);
         if (hiX > r.x + 0.5 && loX < r.x + r.w - 0.5
           && hiY > r.y + 0.5 && loY < r.y + r.h - 0.5) nodeHits++;
+      }
+      for (const z of forbidden) {
+        if (hiX > z.x + 0.5 && loX < z.x + z.w - 0.5
+          && hiY > z.y + 0.5 && loY < z.y + z.h - 0.5) zoneHits++;
       }
     }
   });
@@ -817,7 +839,7 @@ function scoreRoutedLayout(layout: ArchitectureLayout): RoutedScore {
       if (insideV && insideH) crossings++;
     }
   }
-  return { nodeHits, overlaps, crossings, bends, length: Math.round(length), area: layout.width * layout.height };
+  return { nodeHits, zoneHits, overlaps, crossings, bends, length: Math.round(length), area: layout.width * layout.height };
 }
 
 function getThemeLayers(themeName?: string): Record<string, LayerStyle> {
