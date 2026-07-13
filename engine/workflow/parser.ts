@@ -40,15 +40,13 @@ const WF_PATTERNS = {
   arrangeBefore: /^\s*arrange\s+(\S+)\s+before\s+(\S+)\s*$/i,
   arrangeOrder: /^\s*arrange\s+order\s+(.+)$/i,
   arrangeAlign: /^\s*arrange\s+align\s+(.+)$/i,
-  arrangeSpacing: /^\s*arrange\s+spacing\s+(\d+)(?:\s+(\d+))?\s*$/i,
-  arrangeQuality: /^\s*arrange\s+quality\s+(fast|tidy)\s*$/i,
   diagramHeader: /^\s*diagram\s+(\w+)\s*$/i,
 };
 
 const WORKFLOW_KEYWORDS = [
   'start', 'stop', 'task', 'decision', 'subprocess', 'input', 'output', 'wait', 'fork', 'join',
   'lane', 'end', 'note', 'over', 'left', 'right', 'across', 'direction', 'theme', 'title',
-  'arrange', 'rank', 'same', 'before', 'order', 'align', 'spacing', 'quality', 'diagram', 'fast', 'tidy',
+  'arrange', 'rank', 'same', 'before', 'order', 'align', 'diagram',
 ];
 
 export function parseWorkflow(input: string): WorkflowModel {
@@ -156,15 +154,6 @@ export function parseWorkflow(input: string): WorkflowModel {
     if (m) { hints.order.push((m[1] ?? '').split(',').map((s) => s.trim()).filter(Boolean)); continue; }
     m = line.match(WF_PATTERNS.arrangeAlign);
     if (m) { hints.align.push((m[1] ?? '').split(',').map((s) => s.trim()).filter(Boolean)); continue; }
-    m = line.match(WF_PATTERNS.arrangeSpacing);
-    if (m) {
-      hints.rankGap = parseInt(m[1]!);
-      if (m[2]) hints.nodeGap = parseInt(m[2]);
-      else hints.nodeGap = Math.round(parseInt(m[1]!) * 0.8);
-      continue;
-    }
-    m = line.match(WF_PATTERNS.arrangeQuality);
-    if (m) { hints.quality = (m[1]! as 'fast' | 'tidy'); continue; }
 
     // lane end
     if (WF_PATTERNS.laneEnd.test(line)) {

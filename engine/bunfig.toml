@@ -1,0 +1,8 @@
+[test]
+# Hotfix 13 makes architecture layout generation deliberately expensive (W1
+# spacing race × W2 audit-driven repair loop × W3 separation). Per the spec,
+# generation time is not a concern — rule conformance is the selection
+# criterion. Tests that render the OTT repro take several seconds each; under
+# parallel file execution they contend for CPU, so the default timeout is
+# generous and the runtime-budget test retries for a long uncontended window.
+timeout = 180000

@@ -15,6 +15,16 @@ export interface ArrangeItem {
   id: string;
   w: number;
   h: number;
+  /**
+   * Hierarchical-port pin (Hotfix 12 B2). A pinned item is fixed at the flow
+   * extreme (`rank: 'min'` = the rank facing the flow start, one before rank 0;
+   * `rank: 'max'` = one past the last rank) at cross-axis coordinate `cross`.
+   * It participates in crossing counting and barycenter ordering so real items
+   * order themselves to match their external connections, but it is excluded
+   * from the position output and from `metrics.area`. This is the minimal
+   * ELK-style border-port mechanic; no other arrange semantics change.
+   */
+  pin?: { rank: 'min' | 'max'; cross: number };
 }
 export interface ArrangeEdge {
   from: string;
@@ -130,9 +140,25 @@ function arrangeCore(
   // spaces ranks by max width and within-rank by height; we transpose the
   // final positions back. This keeps text horizontal (no SVG rotation).
   const swap = opts.direction === 'LR';
-  const layItems = swap ? items.map((it) => ({ id: it.id, w: it.h, h: it.w })) : items;
+  const layItems = swap ? items.map((it) => ({ id: it.id, w: it.h, h: it.w, pin: it.pin })) : items;
   const itemMap = new Map(layItems.map((it) => [it.id, it]));
-  const idList = layItems.map((it) => it.id);
+
+  // B2 hierarchical ports. Pinned items are border-projected virtual ports:
+  // they order real siblings by their external connections but never occupy a
+  // real slot. When absent (the common case) every path below is byte-identical
+  // to the pre-B2 engine.
+  const pinItems = layItems.filter((it) => it.pin);
+  const hasPins = pinItems.length > 0;
+  const isPin = (id: string): boolean => !!itemMap.get(id)?.pin;
+  // Fixed within-rank order for each pole, by ascending cross (monotone with
+  // the final cross-axis after the LR transpose; see ArrangeItem.pin).
+  const minPins = pinItems.filter((it) => it.pin!.rank === 'min')
+    .sort((a, b) => a.pin!.cross - b.pin!.cross).map((it) => it.id);
+  const maxPins = pinItems.filter((it) => it.pin!.rank === 'max')
+    .sort((a, b) => a.pin!.cross - b.pin!.cross).map((it) => it.id);
+  const hasMin = minPins.length > 0;
+
+  const idList = layItems.filter((it) => !it.pin).map((it) => it.id);
 
   // 1. Back-edge detection.
   const { back, forward } = detectBackEdges(layItems, edges);
@@ -151,18 +177,23 @@ function arrangeCore(
   for (const [a, b] of constraints.before) {
     const ra = memberToRep.get(a) ?? a;
     const rb = memberToRep.get(b) ?? b;
-    if (itemMap.has(ra) && itemMap.has(rb)) pseudo.push([ra, rb]);
+    if (itemMap.has(ra) && itemMap.has(rb) && !isPin(ra) && !isPin(rb)) pseudo.push([ra, rb]);
   }
-  // Map forward edges to representatives.
-  const repForward: ArrangeEdge[] = forward.map((e) => ({
-    from: memberToRep.get(e.from) ?? e.from,
-    to: memberToRep.get(e.to) ?? e.to,
-    weight: e.weight,
-  }));
+  // Map forward edges to representatives. Pins never constrain rank (they are
+  // fixed at the poles), so edges touching a pin are excluded from ranking;
+  // they still drive barycenter ordering + crossings via succs/preds below.
+  const repForward: ArrangeEdge[] = forward
+    .filter((e) => !isPin(e.from) && !isPin(e.to))
+    .map((e) => ({
+      from: memberToRep.get(e.from) ?? e.from,
+      to: memberToRep.get(e.to) ?? e.to,
+      weight: e.weight,
+    }));
 
   const repItems: ArrangeItem[] = [];
   const seenRep = new Set<string>();
   for (const it of layItems) {
+    if (it.pin) continue; // pins are not ranked
     const rep = memberToRep.get(it.id) ?? it.id;
     if (seenRep.has(rep)) continue;
     seenRep.add(rep);
@@ -222,14 +253,31 @@ function arrangeCore(
   // Assign each member the group's (representative's) rank.
   const rank = new Map<string, number>();
   for (const it of layItems) {
+    if (it.pin) continue; // pins get their pole ranks below
     const rep = memberToRep.get(it.id) ?? it.id;
     rank.set(it.id, repRank.get(rep) ?? 0);
+  }
+
+  // B2 — shift real ranks to make room for pin poles. min pins occupy rank 0
+  // (one before the real flow start); real items shift down by 1. max pins go
+  // one past the last real rank. When there are no pins this is a no-op and
+  // the geometry is byte-identical to the pre-B2 engine.
+  const realMaxRank = Math.max(0, ...Array.from(rank.values()));
+  const shift = hasMin ? 1 : 0;
+  if (hasPins) {
+    for (const id of idList) rank.set(id, (rank.get(id) ?? 0) + shift);
+    for (const id of minPins) rank.set(id, 0);
+    const maxPole = realMaxRank + shift + 1;
+    for (const id of maxPins) rank.set(id, maxPole);
   }
 
   // Build ranks → ordered id lists (declaration order initially).
   const maxRank = Math.max(0, ...Array.from(rank.values()));
   const ranks: string[][] = Array.from({ length: maxRank + 1 }, () => []);
+  // Pins first at their pole (fixed cross order), then real items after.
+  for (const id of minPins) ranks[0]!.push(id);
   for (const id of idList) ranks[rank.get(id) ?? 0]!.push(id);
+  for (const id of maxPins) ranks[rank.get(id) ?? 0]!.push(id);
 
   // Predecessor/successor adjacency (by original forward edges, on real ids).
   const preds = new Map<string, string[]>();
@@ -269,6 +317,10 @@ function arrangeCore(
   // up to `sweeps` sweeps with transpose, keeping the best-scoring ordering.
   const posInRank = (r: number, id: string) => ranks[r]!.indexOf(id);
   const setRank = (r: number, ids: string[]) => { ranks[r] = enforceOrder(ids, constraints.order); };
+  // A pure-pin pole rank keeps its fixed cross order (pins never reorder); real
+  // items in other ranks barycenter toward it. No-op when there are no pins.
+  const isPinRank = (r: number): boolean =>
+    hasPins && ranks[r]!.length > 0 && ranks[r]!.every((id) => isPin(id));
 
   let bestOrder = ranks.map((r) => [...r]);
   let bestCrossings = countCrossings(ranks, succs, rank);
@@ -278,6 +330,7 @@ function arrangeCore(
     const down = sweep % 2 === 0;
     if (down) {
       for (let r = 1; r <= maxRank; r++) {
+        if (isPinRank(r)) continue;
         const cur = ranks[r]!;
         const positions = new Map<string, number>();
         for (const id of cur) {
@@ -288,6 +341,7 @@ function arrangeCore(
       }
     } else {
       for (let r = maxRank - 1; r >= 0; r--) {
+        if (isPinRank(r)) continue;
         const cur = ranks[r]!;
         const positions = new Map<string, number>();
         for (const id of cur) {
@@ -309,6 +363,7 @@ function arrangeCore(
       for (let iter = 0; iter < (exhaustive ? Math.max(4, idList.length) : 4); iter++) {
         let improved = false;
         for (let r = 0; r <= maxRank; r++) {
+          if (isPinRank(r)) continue;
           const cur = ranks[r]!;
           for (let i = 0; i < cur.length - 1; i++) {
             const end = exhaustive ? cur.length : Math.min(cur.length, i + 2);
@@ -476,6 +531,7 @@ function arrangeCore(
   let edgeLength = 0;
   let bends = 0;
   for (const e of forward) {
+    if (isPin(e.from) || isPin(e.to)) continue; // ports carry no real geometry
     const a = pos.get(e.from), b = pos.get(e.to);
     const ia = itemMap.get(e.from), ib = itemMap.get(e.to);
     if (!a || !b || !ia || !ib) continue;
@@ -484,6 +540,10 @@ function arrangeCore(
     edgeLength += Math.abs(bx - ax) + Math.abs(by - ay);
     if (a.rank !== b.rank && (Math.abs(ax - bx) > 1 && Math.abs(ay - by) > 1)) bends++;
   }
+
+  // B2 — pins are virtual border ports: drop them from the position output so
+  // callers only ever see real items. No-op when there are no pins.
+  for (const it of pinItems) pos.delete(it.id);
 
   return {
     pos,

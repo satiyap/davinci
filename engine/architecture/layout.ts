@@ -22,8 +22,12 @@ import {
   isVertSide, CORNER_KEEPOUT, clearLabelAnchor, decollideLabels, collapseRoute,
   type Pt, type Side,
 } from '../graph/route';
-import { planEdges, PORT_PITCH } from '../graph/channel';
+import { planEdges, PORT_PITCH, TRACK_PITCH } from '../graph/channel';
 import { getZonePreset } from './zone-presets';
+// Runtime-only import (used inside layoutArchitecture, not at module eval): the
+// audit module imports geometry helpers back from here, forming a cycle that is
+// safe because neither side calls the other during module initialization.
+import { auditArchitecture, type RuleAudit, type RuleViolation, type RuleId } from './audit';
 
 const NODE_FONT = 13;
 const STEREO_FONT = 8.5;
@@ -143,32 +147,91 @@ export function shapeBBox(kind: ArchNode['kind'], r: { x: number; y: number; w: 
  * Full routed multi-start for tidy architecture diagrams. Each seed runs the
  * complete recursive zone layout, flattening and channel router. Selection is
  * therefore based on visible polyline geometry, not only layered-graph proxies.
+ *
+ * Hotfix 13 W1: the multi-start is always raced over SPACING_RACE — spacing is
+ * a search dimension, not a user choice (`arrange spacing` is no longer a DSL
+ * directive). The winner is the spacing whose layout has the fewest I-rule
+ * violations (audit total), ties broken by RoutedScore with `area` excluded
+ * (a roomier layout is never penalized for its canvas size).
  */
-export function layoutArchitecture(model: ArchitectureModel): ArchitectureLayout {
-  if ((model.hints.quality ?? 'tidy') !== 'tidy' || model.nodes.length > 80) {
-    return layoutArchitectureCandidate(model, 'declaration');
-  }
+export const SPACING_RACE: [number, number][] = [[32, 24], [44, 36], [56, 48], [64, 52]];
+
+/** RoutedScore comparison with `area` excluded (W1: compactness is a non-goal). */
+function compareRoutedScoreNoArea(a: RoutedScore, b: RoutedScore): number {
+  return a.nodeHits - b.nodeHits
+    || a.zoneHits - b.zoneHits
+    || a.nodeMargin - b.nodeMargin
+    || a.overlaps - b.overlaps
+    || a.crossings - b.crossings
+    || a.bends - b.bends
+    || a.zoneMargin - b.zoneMargin
+    || a.offCenter - b.offCenter
+    || a.length - b.length;
+}
+
+/** Run the full multi-start (scored + finalists + round-2 + W2 loop) at one
+ *  spacing, returning the winning layout. */
+function runMultiStart(model: ArchitectureModel, trace?: TraceFn, repairLoop = true): ArchitectureLayout {
   const seeds: ArrangeSeed[] = ['declaration', 'topology', 'topology-reverse', 'reverse'];
   const plans: ArrangeSeedPlan[] = [...seeds];
-  // A single global seed correlates every nested zone's starting order and
-  // explores only four points in a combinatorial space. Mixed deterministic
-  // plans let each container start differently; final routed scoring still
-  // chooses the winner, so declaration order is never a hidden constraint.
   for (let offset = 0; offset < seeds.length; offset++) {
     plans.push((container) => seeds[(containerHash(container) + offset) % seeds.length]!);
     plans.push((container) => seeds[(containerHash(container) * 3 + offset) % seeds.length]!);
   }
-  // Two rounds: every seed runs without the expensive sibling-swap pass, then
-  // the top plans are recomputed with it. Sibling swaps repair placement-level
-  // inversions the routing passes cannot reach, and applying them to the best
-  // couple of arrangements captures nearly all of the benefit at a fraction of
-  // the cost of running them for all twelve candidates.
   const scored = plans.map((plan) => ({ plan, layout: layoutArchitectureCandidate(model, plan, false) }));
   scored.sort((a, b) => compareRoutedScore(a.layout.routedScore, b.layout.routedScore));
-  const finalists = scored.slice(0, 3).map(({ plan }) => layoutArchitectureCandidate(model, plan, true));
-  const candidates = [...finalists, ...scored.map(({ layout }) => layout)];
-  candidates.sort((a, b) => compareRoutedScore(a.routedScore, b.routedScore));
-  return candidates[0]!;
+  interface Cand { plan: ArrangeSeedPlan; swaps: boolean; round2: boolean; layout: ArchitectureLayout; }
+  const finalists: Cand[] = scored.slice(0, 3).map(({ plan }) => ({
+    plan, swaps: true, round2: false, layout: layoutArchitectureCandidate(model, plan, true, undefined, false, repairLoop),
+  }));
+  const best1 = finalists.slice().sort((a, b) => compareRoutedScore(a.layout.routedScore, b.layout.routedScore))[0];
+  const base1 = best1 ? auditArchitecture(best1.layout).perRule : undefined;
+  const round2: Cand[] = [];
+  if (best1) {
+    const layout = layoutArchitectureCandidate(model, best1.plan, true, undefined, true, repairLoop);
+    let admit = true;
+    if (base1) {
+      const a2 = auditArchitecture(layout).perRule;
+      admit = !(Object.keys(a2) as (keyof typeof a2)[]).some((k) => a2[k] > base1[k]);
+    }
+    if (admit) round2.push({ plan: best1.plan, swaps: true, round2: true, layout });
+  }
+  const candidates: Cand[] = [
+    ...finalists,
+    ...round2,
+    ...scored.map(({ plan, layout }) => ({ plan, swaps: false, round2: false, layout })),
+  ];
+  candidates.sort((a, b) => compareRoutedScore(a.layout.routedScore, b.layout.routedScore));
+  const winner = candidates[0]!;
+  if (trace) {
+    return layoutArchitectureCandidate(model, winner.plan, winner.swaps, trace, winner.round2, repairLoop);
+  }
+  return winner.layout;
+}
+
+export function layoutArchitecture(model: ArchitectureModel, trace?: TraceFn): ArchitectureLayout {
+  if ((model.hints.quality ?? 'tidy') !== 'tidy' || model.nodes.length > 80) {
+    return layoutArchitectureCandidate(model, 'declaration', true, trace, false, true);
+  }
+  // W1 — race the spacing presets and pick by rule conformance. `arrange
+  // spacing` is no longer a DSL directive (the engine races and picks the most
+  // conformant spacing itself); spacing is a search dimension, not a choice.
+  let best: ArchitectureLayout | undefined;
+  let bestTotal = Infinity;
+  let bestScore: RoutedScore | undefined;
+  let bestSpacing: [number, number] | undefined;
+  for (const [rg, ng] of SPACING_RACE) {
+    const raced: ArchitectureModel = { ...model, hints: { ...model.hints, rankGap: rg, nodeGap: ng } };
+    const layout = runMultiStart(raced, trace);
+    const audit = auditArchitecture(layout);
+    const total = Object.values(audit.perRule).reduce((s, v) => s + v, 0);
+    // Winner: fewest I-rule violations, then RoutedScore with area excluded.
+    if (total < bestTotal || (total === bestTotal && bestScore && compareRoutedScoreNoArea(audit.objectives, bestScore) < 0)) {
+      bestTotal = total; best = layout; bestScore = audit.objectives; bestSpacing = [rg, ng];
+    }
+  }
+  void bestSpacing;
+  return best!;
 }
 
 type ArrangeSeedPlan = ArrangeSeed | ((container: string | undefined) => ArrangeSeed);
@@ -184,10 +247,20 @@ export function layoutArchitectureCandidate(
   model: ArchitectureModel,
   arrangeSeed: ArrangeSeedPlan,
   siblingSwaps = true,
+  trace?: TraceFn,
+  crossBoundaryRound2 = false,
+  repairLoop = false,
 ): ArchitectureLayout {
   const { nodes, edges, zones, hints, direction, title } = model;
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const zoneMap = new Map(zones.map((z) => [z.id, z]));
+
+  // B4 pass-attribution: when `trace` is set, every score-guarded pass reports
+  // its before/after RoutedScore and whether it was accepted. Guarded so the
+  // production path (trace undefined) builds no event objects.
+  const emit = (pass: string, before: RoutedScore, after: RoutedScore, accepted: boolean, target?: string) => {
+    if (trace) trace({ pass, target, before, after, accepted });
+  };
 
   // H6.2 — person/actor nodes get 16px extra obstacle clearance so routed
   // edges keep a respectful margin around a human figure.
@@ -243,7 +316,10 @@ export function layoutArchitectureCandidate(
     return nodeId;
   };
 
-  const layoutContainer = (container: string | undefined): ArrangeResult => {
+  const layoutContainer = (
+    container: string | undefined,
+    ports?: { items: import('../graph/arrange').ArrangeItem[]; edges: { from: string; to: string; weight: number }[] },
+  ): ArrangeResult => {
     const itemIds = [...childNodes(container), ...childZones(container)];
     if (itemIds.length === 0) {
       return { pos: new Map(), backEdges: new Set(), waypoints: new Map(), metrics: { crossings: 0, edgeLength: 0, bends: 0, area: [0, 0] } };
@@ -286,7 +362,11 @@ export function layoutArchitectureCandidate(
       nodeGap: hints.nodeGap ?? 48,
       seed: typeof arrangeSeed === 'function' ? arrangeSeed(container) : arrangeSeed,
     };
-    const result = arrange(items, [...induced.values()], constraints, opts);
+    const allItems = ports ? [...items, ...ports.items] : items;
+    const allEdges = ports
+      ? [...induced.values(), ...ports.edges]
+      : [...induced.values()];
+    const result = arrange(allItems, allEdges, constraints, opts);
     // Items with no induced edges stack in declaration order in rank 0.
     // arrange() already ranks disconnected components at 0; ordering by
     // declaration is preserved. Good.
@@ -314,9 +394,13 @@ export function layoutArchitectureCandidate(
   }
 
   // 3. Root layout (top-level items).
-  const rootResult = layoutContainer(undefined);
+  let rootResult = layoutContainer(undefined);
 
-  // 4. Flatten to absolute coordinates.
+  // 4. Flatten to absolute coordinates. Wrapped so B2 round 2 can re-flatten
+  //    after refining container orders. Rebuilds nodeRects/zoneBoxes from
+  //    zoneItemPos + zoneContent + rootResult.pos.
+  const nodeRects = new Map<string, ArchNodeRect>();
+  const zoneBoxes = new Map<string, ArchZoneBox>();
   const zoneAbsContent = (zid: string, ox: number, oy: number) => {
     const pos = zoneItemPos.get(zid)!;
     const zoneBoxX = ox, zoneBoxY = oy;
@@ -339,15 +423,148 @@ export function layoutArchitectureCandidate(
       h: content.h + PADDING_TOP + PADDING_BOTTOM,
     });
   };
-
-  const nodeRects = new Map<string, ArchNodeRect>();
-  const zoneBoxes = new Map<string, ArchZoneBox>();
-  for (const [id, p] of rootResult.pos) {
-    if (zoneMap.has(id)) {
-      zoneAbsContent(id, p.x, p.y);
-    } else {
-      nodeRects.set(id, { id, x: p.x, y: p.y, w: nodeSizes.get(id)!.w, h: nodeSizes.get(id)!.h, clearance: personClearance(id) });
+  const flatten = () => {
+    nodeRects.clear();
+    zoneBoxes.clear();
+    for (const [id, p] of rootResult.pos) {
+      if (zoneMap.has(id)) {
+        zoneAbsContent(id, p.x, p.y);
+      } else {
+        nodeRects.set(id, { id, x: p.x, y: p.y, w: nodeSizes.get(id)!.w, h: nodeSizes.get(id)!.h, clearance: personClearance(id) });
+      }
     }
+  };
+  flatten();
+
+  // B2 refinement (defined here so it closes over zoneItemPos/zoneContent and
+  // the current absolute positions). Processes containers outermost-first so a
+  // child re-arranges inside an already-final parent frame.
+  function refineCrossBoundary(): void {
+    const nodeGap = hints.nodeGap ?? 48;
+    // Absolute center of a node/zone rep in the current flattened layout.
+    const absCenter = (repId: string): Pt | undefined => {
+      const r = nodeRects.get(repId);
+      if (r) return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+      const z = zoneBoxes.get(repId);
+      if (z) return { x: z.x + z.w / 2, y: z.y + z.h / 2 };
+      return undefined;
+    };
+    // Containers with >=2 children, outermost-first (root's children before
+    // grandchildren). Root itself (undefined) has no border, so skip it.
+    const containers = [...postOrder].reverse()
+      .filter((zid) => [...childNodes(zid), ...childZones(zid)].length >= 2);
+    for (const container of containers) {
+      const box = zoneBoxes.get(container);
+      if (!box) continue;
+      const itemIds = [...childNodes(container), ...childZones(container)];
+      const itemSet = new Set(itemIds);
+      // Dropped cross-boundary edges: one rep inside this container, the other
+      // outside. Collect the external anchor (outside endpoint's abs center).
+      interface Anchor { repInside: string; ext: Pt; }
+      const anchors: Anchor[] = [];
+      for (const e of edges) {
+        if (!nodeMap.has(e.from) || !nodeMap.has(e.to)) continue;
+        const rf = repOf(e.from, container), rt = repOf(e.to, container);
+        const fromIn = itemSet.has(rf), toIn = itemSet.has(rt);
+        if (fromIn === toIn) continue; // internal or fully external
+        const inside = fromIn ? rf : rt;
+        const outsideId = fromIn ? e.to : e.from;
+        const ext = absCenter(repOf(outsideId, undefined)) ?? absCenter(outsideId);
+        if (!ext) continue;
+        anchors.push({ repInside: inside, ext });
+      }
+      if (anchors.length === 0) continue;
+
+      // Project each anchor onto the nearest container border side, then
+      // cluster same-side anchors within one nodeGap into virtual ports.
+      // In LR: flow axis is x, cross axis is y. A port on the flow-start side
+      // (left) pins 'min'; flow-end (right) pins 'max'; top/bottom cross sides
+      // pin to the nearest flow pole with cross clamped to the container extent.
+      interface Port { side: 'start' | 'end' | 'crossLo' | 'crossHi'; cross: number; members: string[]; }
+      const raw: Port[] = [];
+      for (const a of anchors) {
+        let side: Port['side'];
+        let cross: number;
+        if (direction === 'LR') {
+          // Classify by which side of the box the external point lies beyond on
+          // the flow axis first (x): left of the box → start, right → end. Only
+          // when it sits within the flow-axis span does it become a cross-side
+          // port. Using the flow-axis position (not the nearest border line)
+          // avoids misfiling a start-side neighbour as top/bottom when it
+          // happens to sit near a corner.
+          if (a.ext.x <= box.x) side = 'start';
+          else if (a.ext.x >= box.x + box.w) side = 'end';
+          else side = a.ext.y <= box.y + box.h / 2 ? 'crossLo' : 'crossHi';
+          cross = Math.max(box.y, Math.min(box.y + box.h, a.ext.y));
+        } else {
+          if (a.ext.y <= box.y) side = 'start';
+          else if (a.ext.y >= box.y + box.h) side = 'end';
+          else side = a.ext.x <= box.x + box.w / 2 ? 'crossLo' : 'crossHi';
+          cross = Math.max(box.x, Math.min(box.x + box.w, a.ext.x));
+        }
+        raw.push({ side, cross, members: [a.repInside] });
+      }
+      // Cluster same-side ports within nodeGap on the cross axis.
+      const clustered: Port[] = [];
+      for (const side of ['start', 'end', 'crossLo', 'crossHi'] as const) {
+        const group = raw.filter((p) => p.side === side).sort((a, b) => a.cross - b.cross);
+        for (const p of group) {
+          const last = clustered[clustered.length - 1];
+          if (last && last.side === side && Math.abs(last.cross - p.cross) <= nodeGap) {
+            last.members.push(...p.members);
+            last.cross = (last.cross + p.cross) / 2;
+          } else {
+            clustered.push({ ...p });
+          }
+        }
+      }
+
+      // Build pinned virtual port items + port edges. crossLo pins to the
+      // 'min' pole, crossHi to 'max' (minimal border-port approximation, B2.3).
+      const portItems: import('../graph/arrange').ArrangeItem[] = [];
+      const portEdges: { from: string; to: string; weight: number }[] = [];
+      clustered.forEach((p, k) => {
+        const id = `__port:${p.side}:${k}`;
+        const rankPole: 'min' | 'max' = (p.side === 'start' || p.side === 'crossLo') ? 'min' : 'max';
+        portItems.push({ id, w: 1, h: 1, pin: { rank: rankPole, cross: p.cross } });
+        for (const m of p.members) {
+          // min pins are sources (port -> member); max pins are sinks.
+          if (rankPole === 'min') portEdges.push({ from: id, to: m, weight: 1 });
+          else portEdges.push({ from: m, to: id, weight: 1 });
+        }
+      });
+      if (portItems.length === 0) continue;
+
+      const refined = layoutContainer(container, { items: portItems, edges: portEdges });
+      // Recompute this container's content size and store the refined order.
+      zoneItemPos.set(container, refined.pos);
+      let maxX = 0, maxY = 0;
+      for (const [id, p] of refined.pos) {
+        const s = itemSize(id);
+        maxX = Math.max(maxX, p.x + s.w);
+        maxY = Math.max(maxY, p.y + s.h);
+      }
+      zoneContent.set(container, { w: Math.max(maxX, 120), h: Math.max(maxY, 80) });
+      // Re-flatten so a subsequent (inner) container sees updated absolute
+      // anchors for its own external endpoints.
+      flatten();
+    }
+    // Root re-arrange: the top level's order is already global (root has no
+    // border to project onto), but children may have changed size, so re-run.
+    rootResult = layoutContainer(undefined);
+  }
+
+  // B2 — cross-boundary-aware zone arrange (engine.md §4.2). Round 1 above
+  // induces only sibling→sibling edges; an edge from a zone member to anything
+  // outside its container is dropped, so members are placed blind to their
+  // external connections. Round 2 re-arranges each multi-child container with
+  // the outside world made visible as pinned border ports. The whole round is
+  // score-guarded at the multi-start level (layoutArchitecture): a round-2
+  // candidate only wins if its final routed score beats round 1, so this can
+  // never make a diagram worse than today. Gated off by default.
+  if (crossBoundaryRound2) {
+    refineCrossBoundary();
+    flatten();
   }
 
   // Keep a full visual corridor between root-zone borders and uncontained
@@ -592,7 +809,9 @@ export function layoutArchitectureCandidate(
         rb.x = ax + (ra.w - rb.w) / 2; rb.y = ay + (ra.h - rb.h) / 2;
         const candidate = routeArchEdges(edges, nodeRects, zoneBoxes, nodeMap, direction, true);
         const score = scoreOf(candidate);
-        if (compareRoutedScore(score, bestScore) < 0) {
+        const ok = compareRoutedScore(score, bestScore) < 0;
+        emit('sibling-swap', bestScore, score, ok, `${a.id}<->${b.id}`);
+        if (ok) {
           edgeRoutes = candidate;
           bestScore = score;
           improved = true;
@@ -777,14 +996,162 @@ export function layoutArchitectureCandidate(
         decollideLabels(candidateRoutes);
         const score = geometryScore(candidateRoutes);
         if (compareRoutedScore(score, bestScore) < 0) {
+          emit('translate', bestScore, score, true, n.id);
           edgeRoutes = candidateRoutes;
           bestScore = score;
           cur = target;
           continue;
         }
+        emit('translate', bestScore, score, false, n.id);
         for (const [id, v] of prev) {
           const o = nodeRects.get(id)!;
           if (direction === 'LR') o.y = v; else o.x = v;
+        }
+      }
+    }
+
+    // B3 — resize-to-straighten (engine.md §1.3.3/§4.3). The third repair move:
+    // grow a node along the cross axis so its incident ports reach their far
+    // endpoints and the bends disappear. Answers the original user report —
+    // “the bend can be optimized by simply resizing the API service”. Unlike a
+    // translation (which moves the whole node and can only align one of several
+    // fanned edges), growing lets each incident port slide independently to its
+    // own target within the widened legal band. Bounded by RESIZE_MAX_RATIO so
+    // shapes stay recognizable; person/actor are excluded (a stretched human
+    // figure distorts). Score-guarded exactly like translation.
+    {
+      const snapshotRects = () => new Map([...nodeRects.values()].map((r) => [r.id, { ...r }] as const));
+      const restoreRects = (snap: Map<string, ArchNodeRect>) => {
+        for (const r of nodeRects.values()) Object.assign(r, snap.get(r.id));
+      };
+      const sideOf = (r: ArchNodeRect, p: Pt): Side => nearestSide(r, p);
+      const crossOf = (p: Pt) => (direction === 'LR' ? p.y : p.x);
+      // Rule guard: the resize may improve the routed score (bends ranked above
+      // length) yet trade off a lower rule (e.g. I7 label clearance). engine.md
+      // §6 forbids weakening any I-rule, so a resize is accepted only when it
+      // regresses no rule vs the pre-resize layout — the same discipline B2 uses.
+      const baseRule = auditArchitecture({
+        width: 0, height: 0, nodeRects, zoneBoxes, edgeRoutes,
+      } as ArchitectureLayout).perRule;
+      let baseRuleState = baseRule;
+      const regressesRule = (routes: ArchEdgeRoute[]): boolean => {
+        const a = auditArchitecture({
+          width: 0, height: 0, nodeRects, zoneBoxes, edgeRoutes: routes,
+        } as ArchitectureLayout).perRule;
+        return (Object.keys(a) as (keyof typeof a)[]).some((k) => a[k] > baseRuleState[k]);
+      };
+      // Per-shape resize ceiling. Person/actor keep ratio 1 (excluded); every
+      // other shape may grow to RESIZE_MAX_RATIO× its measured cross-axis size.
+      const resizeRatio = (kind: ArchNode['kind']): number =>
+        kind === 'person' || kind === 'actor' ? 1 : RESIZE_MAX_RATIO;
+      const collidesSibling = (id: string, box: { x: number; y: number; w: number; h: number }): boolean => {
+        for (const o of nodeRects.values()) {
+          if (o.id === id) continue;
+          if (box.x < o.x + o.w + 8 && o.x < box.x + box.w + 8
+            && box.y < o.y + o.h + 8 && o.y < box.y + box.h + 8) return true;
+        }
+        return false;
+      };
+      // Straighten one incident edge against a resized node: align the node's
+      // own port to the far endpoint's cross coordinate (clamped to the port
+      // band on the resized node's side), producing a straight 2-point route
+      // when the far side faces it. Returns the new own-port cross or null.
+      let resizeBudget = 4;
+      for (const n of nodes) {
+        if (resizeBudget <= 0) break;
+        const ratio = resizeRatio(n.kind);
+        if (ratio <= 1) continue; // person/actor excluded
+        const rect = nodeRects.get(n.id);
+        if (!rect) continue;
+        // Incident bent edges on the flow-facing side of this node.
+        const incident = edgeRoutes
+          .map((route, ri) => ({ route, ri }))
+          .filter(({ route }) => route.points.length >= 2
+            && (route.edge.from === n.id || route.edge.to === n.id));
+        const bent = incident.filter(({ route }) => route.points.length > 2);
+        if (bent.length === 0) continue;
+        // The cross coordinates each incident port would need to be straight.
+        const wants: number[] = [];
+        for (const { route } of incident) {
+          const isFrom = route.edge.from === n.id;
+          const own = isFrom ? route.points[0]! : route.points[route.points.length - 1]!;
+          const far = isFrom ? route.points[route.points.length - 1]! : route.points[0]!;
+          const side = sideOf(rect, own);
+          if (isVertSide(side) !== (direction === 'LR')) { wants.length = 0; break; }
+          wants.push(crossOf(far));
+        }
+        if (wants.length === 0) continue;
+        // Required cross-axis span to seat every incident port at its target,
+        // plus corner keep-out. Grow symmetrically to cover it, capped.
+        const curSize = direction === 'LR' ? rect.h : rect.w;
+        const wantLo = Math.min(...wants), wantHi = Math.max(...wants);
+        const needSpan = (wantHi - wantLo) + CORNER_KEEPOUT * 2 + 8;
+        const maxSize = curSize * ratio;
+        const grownSize = Math.min(maxSize, Math.max(curSize, needSpan));
+        if (grownSize <= curSize + 0.5) continue; // no growth needed/allowed
+        // Center the grown node on the midpoint of the wanted ports so the
+        // fan straddles them symmetrically.
+        const wantMid = (wantLo + wantHi) / 2;
+        const snap = snapshotRects();
+        if (direction === 'LR') {
+          rect.h = grownSize;
+          rect.y = wantMid - grownSize / 2;
+        } else {
+          rect.w = grownSize;
+          rect.x = wantMid - grownSize / 2;
+        }
+        const grownBox = { x: rect.x, y: rect.y, w: rect.w, h: rect.h };
+        if (collidesSibling(n.id, grownBox) || !ownZonePadOk(n, grownBox)) { restoreRects(snap); continue; }
+        resizeBudget--;
+        // Straighten each incident edge by aligning its own port to its far
+        // cross, clamped into the resized band; far-facing edges become a
+        // clean 2-point straight run, others keep their shape but re-land.
+        const candidateRoutes = edgeRoutes.map((route) => {
+          const isFrom = route.edge.from === n.id, isTo = route.edge.to === n.id;
+          if ((!isFrom && !isTo) || route.points.length < 2) {
+            return makeRoute(route.edge, route.points.map((p) => ({ ...p })));
+          }
+          const own = isFrom ? route.points[0]! : route.points[route.points.length - 1]!;
+          const far = isFrom ? route.points[route.points.length - 1]! : route.points[0]!;
+          const side = sideOf(rect, own);
+          const band = legalPortZone(n.kind, rect, side, !!n.icon);
+          const target = band
+            ? Math.max(band.lo, Math.min(band.hi, crossOf(far)))
+            : crossOf(far);
+          const pts = route.points.map((p) => ({ ...p }));
+          const ownIdx = isFrom ? 0 : pts.length - 1;
+          const farCross = crossOf(far);
+          // Straight only when the aligned own port meets the far cross; else
+          // keep the elbow but re-seat the own port + its neighbour.
+          if (Math.abs(target - farCross) < 0.5) {
+            const op = archPortPoint(rect, n.kind, side, target, !!n.icon);
+            return makeRoute(route.edge, collapseRoute([
+              isFrom ? op : far, isFrom ? far : op,
+            ]));
+          }
+          const op = archPortPoint(rect, n.kind, side, target, !!n.icon);
+          if (direction === 'LR') { pts[ownIdx]!.y = op.y; pts[ownIdx]!.x = op.x; }
+          else { pts[ownIdx]!.x = op.x; pts[ownIdx]!.y = op.y; }
+          return makeRoute(route.edge, collapseRoute(pts));
+        });
+        const allPts = candidateRoutes.map((r) => r.points);
+        for (const route of candidateRoutes) {
+          if (!route.edge.label || route.labelW <= 0) continue;
+          const anchor = clearLabelAnchor(route.points, allPts, route.labelW);
+          route.labelX = anchor.x; route.labelY = anchor.y;
+        }
+        decollideLabels(candidateRoutes);
+        const candScore = geometryScore(candidateRoutes);
+        const ok = compareRoutedScore(candScore, bestScore) < 0 && !regressesRule(candidateRoutes);
+        emit('resize', bestScore, candScore, ok, n.id);
+        if (ok) {
+          edgeRoutes = candidateRoutes;
+          bestScore = candScore;
+          baseRuleState = auditArchitecture({
+            width: 0, height: 0, nodeRects, zoneBoxes, edgeRoutes,
+          } as ArchitectureLayout).perRule;
+        } else {
+          restoreRects(snap);
         }
       }
     }
@@ -850,10 +1217,12 @@ export function layoutArchitectureCandidate(
         relabel(candidateRoutes);
         const score = geometryScore(candidateRoutes);
         if (compareRoutedScore(score, bestScore) < 0) {
+          emit('z-snap', bestScore, score, true, `${route.edge.from}->${route.edge.to}`);
           edgeRoutes = candidateRoutes;
           bestScore = score;
           break;
         }
+        emit('z-snap', bestScore, score, false, `${route.edge.from}->${route.edge.to}`);
       }
     }
 
@@ -915,11 +1284,233 @@ export function layoutArchitectureCandidate(
         relabel(candidateRoutes);
         const score = geometryScore(candidateRoutes);
         if (compareRoutedScore(score, bestScore) < 0) {
+          emit('recenter', bestScore, score, true, `${route.edge.from}->${route.edge.to}`);
           edgeRoutes = candidateRoutes;
           bestScore = score;
           break;
         }
+        emit('recenter', bestScore, score, false, `${route.edge.from}->${route.edge.to}`);
       }
+    }
+  }
+
+  // Hotfix 13 W2 — audit-driven repair loop (the fixed-point pass). The
+  // surviving violations are classes RoutedScore doesn't rank (I5 stub length,
+  // I7 label distance, I4b near-collinear runs, I4c zone-lane gap). No single
+  // extra pass fixes five unrelated classes; instead the audit itself drives a
+  // repair loop that terminates at a fixed point. Every accepted repair is a
+  // strict Pareto improvement on the rule vector (no class may increase, total
+  // strictly decreases) and may not regress crossings (O1 guard) — so the loop
+  // can only help and the ratchet holds by construction.
+  if (repairLoop && (hints.quality ?? 'tidy') === 'tidy') {
+    const snapRects = () => new Map([...nodeRects.values()].map((r) => [r.id, { ...r }] as const));
+    const restoreRects = (s: ReturnType<typeof snapRects>) => {
+      for (const r of nodeRects.values()) Object.assign(r, s.get(r.id));
+    };
+    const relabelAll = (routes: ArchEdgeRoute[]) => {
+      const allPts = routes.map((r) => r.points);
+      for (const r of routes) {
+        if (!r.edge.label || r.labelW <= 0) continue;
+        const a = clearLabelAnchor(r.points, allPts, r.labelW);
+        r.labelX = a.x; r.labelY = a.y;
+      }
+      decollideLabels(routes);
+    };
+    // The full-planner reroute is the cost driver; cap it per candidate so the
+    // loop stays tractable. Targeted repairs (translate/recenter/reanchor) are
+    // cheap and do the fine work; reroute is a coarse last resort.
+    let rerouteBudget = 8;
+    const reroute = (): ArchEdgeRoute[] | null => {
+      if (rerouteBudget <= 0) return null;
+      rerouteBudget--;
+      const r = routeArchEdges(edges, nodeRects, zoneBoxes, nodeMap, direction, true);
+      relabelAll(r);
+      return r;
+    };
+    const ownZonePadOk = (n: ArchNode, next: { x: number; y: number; w: number; h: number }): boolean => {
+      if (!n.zoneId) return true;
+      const zb = zoneBoxes.get(n.zoneId);
+      if (!zb) return true;
+      return next.x >= zb.x + PADDING_SIDE - 0.01
+        && next.x + next.w <= zb.x + zb.w - PADDING_SIDE + 0.01
+        && next.y >= zb.y + PADDING_TOP - 0.01
+        && next.y + next.h <= zb.y + zb.h - PADDING_BOTTOM + 0.01;
+    };
+    const collidesSibling = (id: string, box: { x: number; y: number; w: number; h: number }): boolean => {
+      for (const o of nodeRects.values()) {
+        if (o.id === id) continue;
+        if (box.x < o.x + o.w + 8 && o.x < box.x + box.w + 8
+          && box.y < o.y + o.h + 8 && o.y < box.y + box.h + 8) return true;
+      }
+      return false;
+    };
+    const crossOf = (p: Pt) => (direction === 'LR' ? p.y : p.x);
+    const LABEL_END_PAD = 14; // mirror of route.ts clearLabelAnchor END_PAD (I7)
+    const routeOf = (from: string, to: string) => edgeRoutes.find((r) => r.edge.from === from && r.edge.to === to);
+
+    const RULE_ORDER: RuleId[] = ['I1', 'I2', 'I3', 'I4a', 'I4b', 'I4c', 'I5', 'I6', 'I7', 'I8'];
+    const ruleRank = (r: RuleId) => RULE_ORDER.indexOf(r);
+    const totalOf = (a: RuleAudit) => Object.values(a.perRule).reduce((s, v) => s + v, 0);
+    const keyOf = (v: RuleViolation) =>
+      `${v.rule}|${v.edge ? v.edge.join('>') : ''}|${v.node ?? ''}|${v.zone ?? ''}|${v.at ? Math.round(v.at.x) + ',' + Math.round(v.at.y) : ''}`;
+    const targetOf = (v: RuleViolation) => v.node ?? (v.edge ? v.edge.join('>') : '') ?? v.zone ?? '';
+
+    const tryTranslateCross = (nodeId: string, delta: number): ArchEdgeRoute[] | null => {
+      const n = nodeMap.get(nodeId); const rect = nodeRects.get(nodeId);
+      if (!n || !rect || Math.abs(delta) < 0.5) return null;
+      const next = direction === 'LR' ? { ...rect, y: rect.y + delta } : { ...rect, x: rect.x + delta };
+      if (!ownZonePadOk(n, next) || collidesSibling(nodeId, next)) return null;
+      if (direction === 'LR') rect.y += delta; else rect.x += delta;
+      return reroute();
+    };
+
+    const repairsFor = (v: RuleViolation): (() => ArchEdgeRoute[] | null)[] => {
+      const edge = v.edge;
+      const route = edge ? routeOf(edge[0]!, edge[1]!) : undefined;
+      if (v.rule === 'I5' && route && v.node) {
+        const pts = route.points;
+        const isFrom = route.edge.from === v.node;
+        const own = isFrom ? pts[0]! : pts[pts.length - 1]!;
+        const far = isFrom ? pts[pts.length - 1]! : pts[0]!;
+        const delta = crossOf(far) - crossOf(own);
+        const resize = (): ArchEdgeRoute[] | null => {
+          const n = nodeMap.get(v.node!)!; const rect = nodeRects.get(v.node!)!;
+          if (n.kind === 'person' || n.kind === 'actor') return null;
+          const side = nearestSide(rect, own);
+          if (isVertSide(side) !== (direction === 'LR')) return null;
+          const band = legalPortZone(n.kind, rect, side, !!n.icon);
+          if (!band) return null;
+          const want = crossOf(far);
+          if (want > band.lo - 0.5 && want < band.hi + 0.5) return null;
+          const curSize = direction === 'LR' ? rect.h : rect.w;
+          const maxSize = curSize * RESIZE_MAX_RATIO;
+          const need = want < band.lo ? band.lo - want : want - band.hi;
+          const grown = Math.min(maxSize, curSize + need * 2 + 4);
+          if (grown <= curSize + 0.5) return null;
+          if (direction === 'LR') { rect.y -= (grown - curSize) / 2; rect.h = grown; }
+          else { rect.x -= (grown - curSize) / 2; rect.w = grown; }
+          const box = { x: rect.x, y: rect.y, w: rect.w, h: rect.h };
+          if (collidesSibling(v.node!, box) || !ownZonePadOk(n, box)) return null;
+          return reroute();
+        };
+        return [() => tryTranslateCross(v.node!, delta), resize, reroute];
+      }
+      if (v.rule === 'I6' && v.node) {
+        const recenter = (): ArchEdgeRoute[] | null => {
+          const rect = nodeRects.get(v.node!);
+          if (!rect) return null;
+          const lone = edgeRoutes.find((r) => r.points.length === 2 && (r.edge.from === v.node || r.edge.to === v.node));
+          if (!lone) return null;
+          const isFrom = lone.edge.from === v.node;
+          const own = isFrom ? lone.points[0]! : lone.points[1]!;
+          const side = nearestSide(rect, own);
+          if (isVertSide(side) !== (direction === 'LR')) return null;
+          const center = direction === 'LR' ? rect.y + rect.h / 2 : rect.x + rect.w / 2;
+          const dv = center - crossOf(own);
+          if (Math.abs(dv) < 1) return null;
+          const cand = edgeRoutes.map((r) => {
+            if (r !== lone) return makeRoute(r.edge, r.points.map((p) => ({ ...p })));
+            const pts = r.points.map((p) => (direction === 'LR' ? { x: p.x, y: p.y + dv } : { x: p.x + dv, y: p.y }));
+            return makeRoute(r.edge, pts);
+          });
+          relabelAll(cand);
+          return cand;
+        };
+        const translateCenter = (): ArchEdgeRoute[] | null => {
+          const rect = nodeRects.get(v.node!); if (!rect) return null;
+          const lone = edgeRoutes.find((r) => r.edge.from === v.node || r.edge.to === v.node);
+          if (!lone || lone.points.length < 2) return null;
+          const isFrom = lone.edge.from === v.node;
+          const own = isFrom ? lone.points[0]! : lone.points[lone.points.length - 1]!;
+          const side = nearestSide(rect, own);
+          if (isVertSide(side) !== (direction === 'LR')) return null;
+          const center = direction === 'LR' ? rect.y + rect.h / 2 : rect.x + rect.w / 2;
+          return tryTranslateCross(v.node!, center - crossOf(own));
+        };
+        return [recenter, translateCenter, reroute];
+      }
+      if (v.rule === 'I4c' && edge && v.zone) {
+        const nudge = (): ArchEdgeRoute[] | null => {
+          const zb = zoneBoxes.get(v.zone!); if (!zb || !edge) return null;
+          const r0 = nodeRects.get(edge[0]!), r1 = nodeRects.get(edge[1]!);
+          const pick = r0 && r1
+            ? (Math.abs(crossOf({ x: r0.x + r0.w / 2, y: r0.y + r0.h / 2 }) - (direction === 'LR' ? zb.y : zb.x))
+              < Math.abs(crossOf({ x: r1.x + r1.w / 2, y: r1.y + r1.h / 2 }) - (direction === 'LR' ? zb.y : zb.x))
+                ? edge[0]! : edge[1]!)
+            : (r0 ? edge[0]! : edge[1]!);
+          const rect = nodeRects.get(pick); if (!rect) return null;
+          const cz = direction === 'LR' ? rect.y + rect.h / 2 : rect.x + rect.w / 2;
+          const zc = direction === 'LR' ? zb.y + zb.h / 2 : zb.x + zb.w / 2;
+          const delta = cz < zc ? -TRACK_PITCH : TRACK_PITCH;
+          return tryTranslateCross(pick, delta);
+        };
+        return [reroute, nudge];
+      }
+      if (v.rule === 'I4b') return [reroute];
+      if (v.rule === 'I7' && edge) {
+        const reanchor = (): ArchEdgeRoute[] | null => {
+          const r = routeOf(edge[0]!, edge[1]!); if (!r || !r.edge.label || r.labelW <= 0) return null;
+          const ri = edgeRoutes.indexOf(r);
+          const cand = edgeRoutes.map((rr, i) => i === ri ? { ...r, points: r.points.map((p) => ({ ...p })) } : rr);
+          const me = cand[ri]!;
+          let best: Pt | null = null;
+          for (let i = 0; i < me.points.length - 1; i++) {
+            const a = me.points[i]!, b = me.points[i + 1]!;
+            const len = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
+            if (len < me.labelW + 28) continue;
+            const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+            const d0 = Math.hypot(m.x - me.points[0]!.x, m.y - me.points[0]!.y);
+            const dN = Math.hypot(m.x - me.points[me.points.length - 1]!.x, m.y - me.points[me.points.length - 1]!.y);
+            if (d0 < LABEL_END_PAD || dN < LABEL_END_PAD) continue;
+            const pill = { x: m.x - me.labelW / 2, y: m.y - 8, w: me.labelW, h: 16 };
+            const hits = [...nodeRects.values()].some((n) => n.id !== me.edge.from && n.id !== me.edge.to
+              && pill.x < n.x + n.w && n.x < pill.x + pill.w
+              && pill.y < n.y + n.h && n.y < pill.y + pill.h);
+            if (hits) continue;
+            best = m; break;
+          }
+          if (!best) return null;
+          me.labelX = best.x; me.labelY = best.y;
+          decollideLabels(cand);
+          return cand;
+        };
+        const perp = (): ArchEdgeRoute[] | null => {
+          const r = routeOf(edge[0]!, edge[1]!); if (!r || !r.edge.label || r.labelW <= 0) return null;
+          const ri = edgeRoutes.indexOf(r);
+          const cand = edgeRoutes.map((rr, i) => i === ri ? { ...r } : rr);
+          const me = cand[ri]!;
+          me.labelY += 12;
+          decollideLabels(cand);
+          return cand;
+        };
+        return [reanchor, perp];
+      }
+      // I1/I3/I4a/I8 — invariant-tier, planner-enforced; no cosmetic repair.
+      return [];
+    };
+
+    let audit = auditArchitecture({ width: 0, height: 0, nodeRects, zoneBoxes, edgeRoutes } as ArchitectureLayout);
+    let budget = 64;
+    const unrepairable = new Set<string>();
+    while (audit.violations.length > 0 && budget > 0) {
+      const remaining = audit.violations.filter((v) => !unrepairable.has(keyOf(v)));
+      if (remaining.length === 0) break;
+      remaining.sort((a, b) => ruleRank(a.rule) - ruleRank(b.rule) || (b.magnitude ?? 0) - (a.magnitude ?? 0));
+      const v = remaining[0]!;
+      let accepted = false;
+      for (const repair of repairsFor(v)) {
+        const snap = snapRects();
+        const cand = repair();
+        if (!cand) { restoreRects(snap); continue; }
+        const next = auditArchitecture({ width: 0, height: 0, nodeRects, zoneBoxes, edgeRoutes: cand } as ArchitectureLayout);
+        const ok = totalOf(next) < totalOf(audit)
+          && RULE_ORDER.every((r) => next.perRule[r] <= audit.perRule[r])
+          && next.objectives.crossings <= audit.objectives.crossings;
+        emit(`repair:${v.rule}`, audit.objectives, next.objectives, ok, targetOf(v));
+        if (ok) { edgeRoutes = cand; audit = next; budget--; accepted = true; break; }
+        restoreRects(snap);
+      }
+      if (!accepted) unrepairable.add(keyOf(v));
     }
   }
 
@@ -1047,6 +1638,86 @@ export function layoutArchitectureCandidate(
  *  zone box it is not allowed to enter (≈3× the old de-facto ~10px). */
 export const ZONE_LANE_GAP = 32;
 
+/** Max stretch when growing a node to straighten a bend (B3). Shapes stay
+ *  recognizable at 1.5×; person/actor are excluded (kept at ratio 1). */
+export const RESIZE_MAX_RATIO = 1.5;
+
+/**
+ * Pass-attribution trace event (Hotfix 12 B4, engine.md §3). Every
+ * score-guarded tidy pass emits one of these per attempt so a regression can
+ * name its culprit pass. `trace` is undefined on the production path (zero
+ * cost — no event object is built).
+ */
+export interface TraceEvent {
+  pass: string;
+  target?: string;
+  before: RoutedScore;
+  after: RoutedScore;
+  accepted: boolean;
+}
+export type TraceFn = (ev: TraceEvent) => void;
+
+// ─── Shared segment/box geometry predicates ──────────────────────────────
+// One source of truth for the geometry the scorer AND the rule audit measure
+// (engine.md §4.1: the test must not reimplement the metric it checks). Both
+// `scoreRoutedLayout` below and `architecture/audit.ts` call these, so a
+// clearance number can never drift between the optimizer and its test.
+
+/** Node-clearance inflation used by the scorer's nodeMargin component (I4a). */
+export const NODE_MARGIN = 8;
+
+/** A segment a→b passes through r's interior (I3 node hit). */
+export function segHitsNodeInterior(a: Pt, b: Pt, r: { x: number; y: number; w: number; h: number }): boolean {
+  const loX = Math.min(a.x, b.x), hiX = Math.max(a.x, b.x);
+  const loY = Math.min(a.y, b.y), hiY = Math.max(a.y, b.y);
+  return hiX > r.x + 0.5 && loX < r.x + r.w - 0.5
+    && hiY > r.y + 0.5 && loY < r.y + r.h - 0.5;
+}
+
+/** A segment a→b comes within M px of r's box without entering it (I4a graze). */
+export function segNearNode(a: Pt, b: Pt, r: { x: number; y: number; w: number; h: number }, M: number): boolean {
+  const loX = Math.min(a.x, b.x), hiX = Math.max(a.x, b.x);
+  const loY = Math.min(a.y, b.y), hiY = Math.max(a.y, b.y);
+  return hiX > r.x - M + 1 && loX < r.x + r.w + M - 1
+    && hiY > r.y - M + 1 && loY < r.y + r.h + M - 1;
+}
+
+/** A segment a→b enters zone z's box (I1 zone hit; caller filters to zones
+ *  that contain neither endpoint). */
+export function segInZoneBox(a: Pt, b: Pt, z: { x: number; y: number; w: number; h: number }): boolean {
+  const loX = Math.min(a.x, b.x), hiX = Math.max(a.x, b.x);
+  const loY = Math.min(a.y, b.y), hiY = Math.max(a.y, b.y);
+  return hiX > z.x + 0.5 && loX < z.x + z.w - 0.5
+    && hiY > z.y + 0.5 && loY < z.y + z.h - 0.5;
+}
+
+/** A long (> 24px) axis-parallel run a→b hugs zone z's border closer than G px
+ *  (I4c zone-lane gap). Perpendicular crossings and short stubs are exempt. */
+export function segHugsZoneBorder(a: Pt, b: Pt, z: { x: number; y: number; w: number; h: number }, G: number): boolean {
+  const loX = Math.min(a.x, b.x), hiX = Math.max(a.x, b.x);
+  const loY = Math.min(a.y, b.y), hiY = Math.max(a.y, b.y);
+  const horizontal = Math.abs(a.y - b.y) < 0.25;
+  const runLen = horizontal ? hiX - loX : hiY - loY;
+  if (runLen <= 24) return false;
+  if (horizontal) {
+    if (Math.min(hiX, z.x + z.w + G) - Math.max(loX, z.x - G) <= 24) return false;
+    return Math.abs(a.y - z.y) < G || Math.abs(a.y - (z.y + z.h)) < G;
+  }
+  if (Math.min(hiY, z.y + z.h + G) - Math.max(loY, z.y - G) <= 24) return false;
+  return Math.abs(a.x - z.x) < G || Math.abs(a.x - (z.x + z.w)) < G;
+}
+
+/** The side of rect r that point p sits closest to (shared by the scorer's
+ *  offCenter attribution and the audit). */
+export function nearestSide(r: { x: number; y: number; w: number; h: number }, p: Pt): Side {
+  const dists: [Side, number][] = [
+    ['left', Math.abs(p.x - r.x)], ['right', Math.abs(p.x - (r.x + r.w))],
+    ['top', Math.abs(p.y - r.y)], ['bottom', Math.abs(p.y - (r.y + r.h))],
+  ];
+  dists.sort((a, b) => a[1] - b[1]);
+  return dists[0]![0];
+}
+
 export interface RoutedScore {
   nodeHits: number;
   zoneHits: number;
@@ -1065,7 +1736,7 @@ export interface RoutedScore {
   area: number;
 }
 
-function compareRoutedScore(a: RoutedScore, b: RoutedScore): number {
+export function compareRoutedScore(a: RoutedScore, b: RoutedScore): number {
   return a.nodeHits - b.nodeHits
     || a.zoneHits - b.zoneHits
     || a.nodeMargin - b.nodeMargin
@@ -1083,7 +1754,7 @@ function compareRoutedScore(a: RoutedScore, b: RoutedScore): number {
  * a point crossing. Segments passing through unrelated node interiors are the
  * highest-cost defect; segments inside a zone that contains neither endpoint
  * (V6 zone legality — containment is geometric, so nesting works) rank next. */
-function scoreRoutedLayout(layout: ArchitectureLayout): RoutedScore {
+export function scoreRoutedLayout(layout: ArchitectureLayout): RoutedScore {
   interface Seg { edge: number; a: Pt; b: Pt; vert: boolean; }
   const segs: Seg[] = [];
   let bends = 0, length = 0, nodeHits = 0, zoneHits = 0, zoneMargin = 0, nodeMargin = 0;
@@ -1100,36 +1771,19 @@ function scoreRoutedLayout(layout: ArchitectureLayout): RoutedScore {
       const a = route.points[i]!, b = route.points[i + 1]!;
       length += Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
       segs.push({ edge, a, b, vert: Math.abs(a.x - b.x) < 0.25 });
-      const loX = Math.min(a.x, b.x), hiX = Math.max(a.x, b.x);
-      const loY = Math.min(a.y, b.y), hiY = Math.max(a.y, b.y);
       for (const r of layout.nodeRects.values()) {
         if (r.id === route.edge.from || r.id === route.edge.to) continue;
-        if (hiX > r.x + 0.5 && loX < r.x + r.w - 0.5
-          && hiY > r.y + 0.5 && loY < r.y + r.h - 0.5) { nodeHits++; continue; }
-        const M = 8;
-        if (hiX > r.x - M + 1 && loX < r.x + r.w + M - 1
-          && hiY > r.y - M + 1 && loY < r.y + r.h + M - 1) nodeMargin++;
+        if (segHitsNodeInterior(a, b, r)) { nodeHits++; continue; }
+        if (segNearNode(a, b, r, NODE_MARGIN)) nodeMargin++;
       }
       for (const z of forbidden) {
-        if (hiX > z.x + 0.5 && loX < z.x + z.w - 0.5
-          && hiY > z.y + 0.5 && loY < z.y + z.h - 0.5) zoneHits++;
+        if (segInZoneBox(a, b, z)) zoneHits++;
       }
       // Border hugging: a long segment running parallel to ANY zone border
       // (allowed or not, from either side) closer than ZONE_LANE_GAP reads as
       // cramped. Perpendicular crossings and short stubs are exempt.
-      const G = ZONE_LANE_GAP;
-      const horizontal = Math.abs(a.y - b.y) < 0.25;
-      const runLen = horizontal ? hiX - loX : hiY - loY;
-      if (runLen > 24) {
-        for (const z of zoneList) {
-          if (horizontal) {
-            if (Math.min(hiX, z.x + z.w + G) - Math.max(loX, z.x - G) <= 24) continue;
-            if (Math.abs(a.y - z.y) < G || Math.abs(a.y - (z.y + z.h)) < G) { zoneMargin++; }
-          } else {
-            if (Math.min(hiY, z.y + z.h + G) - Math.max(loY, z.y - G) <= 24) continue;
-            if (Math.abs(a.x - z.x) < G || Math.abs(a.x - (z.x + z.w)) < G) { zoneMargin++; }
-          }
-        }
+      for (const z of zoneList) {
+        if (segHugsZoneBorder(a, b, z, ZONE_LANE_GAP)) zoneMargin++;
       }
     }
   });
@@ -1144,12 +1798,7 @@ function scoreRoutedLayout(layout: ArchitectureLayout): RoutedScore {
     const attach = (nodeId: string, p: Pt) => {
       const r = layout.nodeRects.get(nodeId);
       if (!r) return;
-      const dists: [string, number][] = [
-        ['left', Math.abs(p.x - r.x)], ['right', Math.abs(p.x - (r.x + r.w))],
-        ['top', Math.abs(p.y - r.y)], ['bottom', Math.abs(p.y - (r.y + r.h))],
-      ];
-      dists.sort((a, b) => a[1] - b[1]);
-      const side = dists[0]![0];
+      const side = nearestSide(r, p);
       const vert = side === 'left' || side === 'right';
       const key = `${nodeId}:${side}`;
       if (!bySide.has(key)) bySide.set(key, { r, vert, coords: [] });
@@ -1219,7 +1868,7 @@ function iconGlyphBox(r: { x: number; y: number; w: number; h: number }): { x: n
  * The zone is already inset by CORNER_KEEPOUT (P2). Returns null when the side
  * is not legal for that kind (e.g. person top/bottom).
  */
-function legalPortZone(
+export function legalPortZone(
   kind: ArchNode['kind'],
   r: { x: number; y: number; w: number; h: number },
   side: Side,

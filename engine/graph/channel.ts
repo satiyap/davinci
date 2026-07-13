@@ -1401,7 +1401,7 @@ export function planEdges(
     plans.map((p) => [p.ei, forbiddenZones(p.src, p.dst)]),
   );
 
-  interface ConflictScore { nodeHits: number; zoneHits: number; overlaps: number; crossings: number; bends: number; length: number; }
+  interface ConflictScore { nodeHits: number; zoneHits: number; overlaps: number; fanCrossings: number; parallelHugs: number; crossings: number; bends: number; length: number; }
   const conflictScore = (candidateRoutes: PlannedRoute[]): ConflictScore => {
     interface Seg { edge: number; vert: boolean; track: number; lo: number; hi: number; }
     const segs: Seg[] = [];
@@ -1419,7 +1419,16 @@ export function planEdges(
         });
       }
     }
-    let nodeHits = 0, zoneHits = 0, overlaps = 0, crossings = 0;
+    let nodeHits = 0, zoneHits = 0, overlaps = 0, fanCrossings = 0, parallelHugs = 0, crossings = 0;
+    // Edge endpoint ids, to classify a crossing as a fan crossing (I8) when the
+    // two edges share a node. Fan crossings are invariant-tier: W3 may trade a
+    // parallel hug for a plain crossing, never for a fan crossing.
+    const endsOf = new Map<number, [string, string]>(plans.map((p) => [p.ei, [p.edge.from, p.edge.to]]));
+    const shareNode = (ea: number, eb: number): boolean => {
+      const A = endsOf.get(ea), B = endsOf.get(eb);
+      if (!A || !B) return false;
+      return A[0] === B[0] || A[0] === B[1] || A[1] === B[0] || A[1] === B[1];
+    };
     for (const r of candidateRoutes) {
       const forb = forbByEi.get(r.index) ?? [];
       for (let i = 0; i < r.points.length - 1; i++) {
@@ -1441,22 +1450,33 @@ export function planEdges(
         if (a.vert === b.vert) {
           if (Math.abs(a.track - b.track) < 0.25
             && Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo) > 0.5) overlaps++;
+          // W3 — cross-carrier parallel hug: two lanes from different edges
+          // (often different carriers) running collinear within TRACK_CLEAR
+          // for a long stretch read as a rendering error. Ranked above
+          // crossings (one such pair >> one crossing) but below overlaps.
+          else if (Math.abs(a.track - b.track) > 0.25 && Math.abs(a.track - b.track) < TRACK_CLEAR
+            && Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo) > 8) parallelHugs++;
         } else {
           const v = a.vert ? a : b, h = a.vert ? b : a;
           if (h.track > v.lo + 0.5 && h.track < v.hi - 0.5
-            && v.track > h.lo + 0.5 && v.track < h.hi - 0.5) crossings++;
+            && v.track > h.lo + 0.5 && v.track < h.hi - 0.5) {
+            if (shareNode(a.edge, b.edge)) fanCrossings++;
+            else crossings++;
+          }
         }
       }
     }
-    return { nodeHits, zoneHits, overlaps, crossings, bends, length };
+    return { nodeHits, zoneHits, overlaps, fanCrossings, parallelHugs, crossings, bends, length };
   };
   const betterConflict = (a: ConflictScore, b: ConflictScore): boolean =>
     a.nodeHits < b.nodeHits
     || (a.nodeHits === b.nodeHits && (a.zoneHits < b.zoneHits
       || (a.zoneHits === b.zoneHits && (a.overlaps < b.overlaps
-        || (a.overlaps === b.overlaps && (a.crossings < b.crossings
-          || (a.crossings === b.crossings && (a.bends < b.bends
-            || (a.bends === b.bends && a.length < b.length)))))))));
+        || (a.overlaps === b.overlaps && (a.fanCrossings < b.fanCrossings
+          || (a.fanCrossings === b.fanCrossings && (a.parallelHugs < b.parallelHugs
+            || (a.parallelHugs === b.parallelHugs && (a.crossings < b.crossings
+              || (a.crossings === b.crossings && (a.bends < b.bends
+                || (a.bends === b.bends && a.length < b.length)))))))))))));
 
   if (ctx.optimize) {
     let best = conflictScore(routes);
@@ -1673,6 +1693,115 @@ export function planEdges(
         }
       }
       if (!improved) break;
+    }
+
+    // W3 — cross-carrier parallel-lane separation (I4b at the source). The
+    // planner keeps tracks within one carrier TRACK_PITCH apart, but two lanes
+    // from *different* carriers can land at the same absolute coordinate and
+    // run collinearly for hundreds of px. No node move can separate coincident
+    // corridors; this nudge the track with more slack by ±TRACK_PITCH,
+    // constrained to its zone-legal window, scored by the parallelHugs term.
+    {
+      const preCollapsePts = (p: EdgePlan): Pt[] => {
+        const S = portPt(p, 'src'), D = portPt(p, 'dst');
+        let pts: Pt[];
+        if (p.chain.length === 1) {
+          const c = carriers[p.chain[0]!]!;
+          const t = trackPos.get(`${p.ei}:${c.index}`) ?? carrierEst(c);
+          pts = c.axis === 'main'
+            ? [S, mkPt(t, ptCross(S)), mkPt(t, ptCross(D)), D]
+            : [S, mkPt(ptMain(S), t), mkPt(ptMain(D), t), D];
+        } else if (p.chain.length === 2) {
+          const c0 = carriers[p.chain[0]!]!, c1 = carriers[p.chain[1]!]!;
+          const t0 = trackPos.get(`${p.ei}:${c0.index}`) ?? carrierEst(c0);
+          const t1 = trackPos.get(`${p.ei}:${c1.index}`) ?? carrierEst(c1);
+          pts = c0.axis === 'main'
+            ? [S, mkPt(t0, ptCross(S)), mkPt(t0, t1), mkPt(ptMain(D), t1), D]
+            : [S, mkPt(ptMain(S), t0), mkPt(t1, t0), mkPt(t1, ptCross(D)), D];
+        } else {
+          const c0 = carriers[p.chain[0]!]!, c1 = carriers[p.chain[1]!]!, c2 = carriers[p.chain[2]!]!;
+          const t0 = trackPos.get(`${p.ei}:${c0.index}`) ?? carrierEst(c0);
+          const t1 = trackPos.get(`${p.ei}:${c1.index}`) ?? carrierEst(c1);
+          const t2 = trackPos.get(`${p.ei}:${c2.index}`) ?? carrierEst(c2);
+          pts = c0.axis === 'main'
+            ? [S, mkPt(t0, ptCross(S)), mkPt(t0, t1), mkPt(t2, t1), mkPt(t2, ptCross(D)), D]
+            : [S, mkPt(ptMain(S), t0), mkPt(t1, t0), mkPt(t1, t2), mkPt(ptMain(D), t2), D];
+        }
+        return pts;
+      };
+      interface CSeg { ei: number; ci: number; vert: boolean; track: number; lo: number; hi: number; }
+      const carrierSegs = (p: EdgePlan): CSeg[] => {
+        const pts = preCollapsePts(p);
+        const out: CSeg[] = [];
+        for (let k = 0; k < p.chain.length; k++) {
+          const a = pts[k + 1]!, b = pts[k + 2]!;
+          const vert = Math.abs(a.x - b.x) < 0.25;
+          out.push({
+            ei: p.ei, ci: p.chain[k]!,
+            vert, track: vert ? a.x : a.y,
+            lo: vert ? Math.min(a.y, b.y) : Math.min(a.x, b.x),
+            hi: vert ? Math.max(a.y, b.y) : Math.max(a.x, b.x),
+          });
+        }
+        return out;
+      };
+      const planByEi = new Map(plans.map((p) => [p.ei, p]));
+      let nudgeBudget = 16;
+      for (let pass = 0; pass < 6 && nudgeBudget > 0; pass++) {
+        const all: CSeg[] = [];
+        for (const p of plans) if (!p.straight) all.push(...carrierSegs(p));
+        // Find the worst parallel-hug pair (largest overlap run first) and try
+        // to nudge it apart; one accepted nudge per pass keeps the search
+        // deterministic and bounded.
+        const hugs: [number, number][] = [];
+        for (let i = 0; i < all.length; i++) {
+          for (let j = i + 1; j < all.length; j++) {
+            const a = all[i]!, b = all[j]!;
+            if (a.ei === b.ei || a.vert !== b.vert) continue;
+            const gap = Math.abs(a.track - b.track);
+            const overlap = Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo);
+            if (gap > 0.25 && gap < TRACK_CLEAR && overlap > 8) hugs.push([i, j]);
+          }
+        }
+        if (hugs.length === 0) break;
+        // Sort by overlap descending so the worst pair is resolved first.
+        hugs.sort((x, y) => {
+          const ox = Math.min(all[x[0]!]!.hi, all[x[1]!]!.hi) - Math.max(all[x[0]!]!.lo, all[x[1]!]!.lo);
+          const oy = Math.min(all[y[0]!]!.hi, all[y[1]!]!.hi) - Math.max(all[y[0]!]!.lo, all[y[1]!]!.lo);
+          return oy - ox;
+        });
+        let improved = false;
+        for (const [i, j] of hugs) {
+          if (nudgeBudget <= 0) break;
+          const a = all[i]!, b = all[j]!;
+          // Try nudging each side's track by ±TRACK_PITCH; keep the first that
+          // improves the conflict score without regressing overlaps/zoneHits.
+          for (const seg of [a, b]) {
+            const key = `${seg.ei}:${seg.ci}`;
+            const orig = trackPos.get(key);
+            if (orig === undefined) continue;
+            const p = planByEi.get(seg.ei)!;
+            const c = carriers[seg.ci]!;
+            const [wLo, wHi] = zoneFreeWin(p, c, -INF, INF, seg.lo, seg.hi);
+            for (const dir of [+1, -1]) {
+              const cand = orig + dir * TRACK_PITCH;
+              if (cand < wLo - 0.01 || cand > wHi + 0.01) continue;
+              nudgeBudget--;
+              trackPos.set(key, cand);
+              const candidateRoutes = emitRoutes();
+              const score = conflictScore(candidateRoutes);
+              if (betterConflict(score, best) && (score.crossings + score.fanCrossings) <= (best.crossings + best.fanCrossings)) {
+                routes = candidateRoutes; best = score; improved = true;
+                break;
+              }
+              trackPos.set(key, orig);
+            }
+            if (improved) break;
+          }
+          if (improved) break;
+        }
+        if (!improved) break;
+      }
     }
   }
 

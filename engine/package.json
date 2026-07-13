@@ -11,7 +11,7 @@
     "*.ts"
   ],
   "scripts": {
-    "test": "bun test",
+    "test": "bun test --parallel=2",
     "update-golden": "bun run scripts/update-golden.ts"
   },
   "license": "MIT"

@@ -24,3 +24,5 @@ export { resolveIcon, hasIconPack, listIcons, registerIconPack, ICON_ALIASES } f
 export type { IconPack } from './icons/registry';
 export { getZonePreset, ZONE_PRESETS } from './architecture/zone-presets';
 export type { ZonePreset } from './architecture/zone-presets';
+export { auditArchitecture } from './architecture/audit';
+export type { RuleAudit, RuleViolation, RuleId } from './architecture/audit';

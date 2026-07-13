@@ -318,8 +318,13 @@ export interface WfArrangeHints {
   before: [string, string][]; // arrange A before B → rank(A) < rank(B)
   order: string[][];          // arrange order A, B, C → fixed relative order within a rank
   align: string[][];          // arrange align A, B → same column (TB) / row (LR)
-  rankGap?: number;           // arrange spacing <rankGap> [nodeGap]
+  /** Spacing overrides — set INTERNALLY by the architecture spacing race
+   *  (Hotfix 13 W1), never by a DSL directive (`arrange spacing` was removed:
+   *  the engine races the presets and picks by rule conformance). */
+  rankGap?: number;
   nodeGap?: number;
+  /** Arrange tier. `arrange quality` was removed (always tidy); this stays for
+   *  the internal >80-node fast safety cap and is never set by a directive. */
   quality?: 'fast' | 'tidy';
 }
 

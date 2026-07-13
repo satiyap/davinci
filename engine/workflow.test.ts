@@ -78,7 +78,7 @@ describe('workflow parser — decisions', () => {
 });
 
 describe('workflow parser — arrange hints', () => {
-  test('all six forms parse', () => {
+  test('all four forms parse', () => {
     const m = wf(`
 task A as A
 task B as B
@@ -87,16 +87,11 @@ arrange rank same A, B
 arrange A before B
 arrange order A, B, C
 arrange align A, B
-arrange spacing 60 40
-arrange quality fast
 `);
     expect(m.hints.sameRank).toEqual([['A', 'B']]);
     expect(m.hints.before).toEqual([['A', 'B']]);
     expect(m.hints.order).toEqual([['A', 'B', 'C']]);
     expect(m.hints.align).toEqual([['A', 'B']]);
-    expect(m.hints.rankGap).toBe(60);
-    expect(m.hints.nodeGap).toBe(40);
-    expect(m.hints.quality).toBe('fast');
   });
 
   test('DV4001 on cyclic before — the later line loses', () => {
@@ -225,12 +220,6 @@ describe('workflow arrange hints — alter layout', () => {
     expect(Math.abs(rankA(a) - rankB(a))).toBeGreaterThan(1);
   });
 
-  test('spacing changes the gaps', () => {
-    const tight = layoutWorkflow(wf('task A as A\ntask B as B\nA -> B\narrange spacing 30 24'));
-    const roomy = layoutWorkflow(wf('task A as A\ntask B as B\nA -> B\narrange spacing 80 60'));
-    const gap = (L: typeof tight) => L.nodeRects.get('B')!.y - L.nodeRects.get('A')!.y;
-    expect(gap(roomy)).toBeGreaterThan(gap(tight));
-  });
 });
 
 describe('workflow render — smoke + traceability', () => {
