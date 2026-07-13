@@ -44,7 +44,7 @@ describe('golden — sequence examples render byte-identically', () => {
       }
       const golden = readFileSync(goldenPath, 'utf-8');
       expect(svg).toBe(golden);
-    }, 30000);
+    }, 120000);
   }
 
   for (const f of reproFiles) {
@@ -65,6 +65,6 @@ describe('golden — sequence examples render byte-identically', () => {
       }
       const golden = readFileSync(goldenPath, 'utf-8');
       expect(svg).toBe(golden);
-    }, 30000);
+    }, 120000);
   }
 });

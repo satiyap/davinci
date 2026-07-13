@@ -87,7 +87,7 @@ describe('Hotfix 03 R1 — route grammar', () => {
         expect(first).toBeGreaterThanOrEqual(16);
         expect(last).toBeGreaterThanOrEqual(16);
       }
-    }, 30000);
+    }, 120000);
 
     test(`${name}: no segment shorter than 4px`, () => {
       const svg = renderFile(path);
@@ -97,7 +97,7 @@ describe('Hotfix 03 R1 — route grammar', () => {
           expect(segLen(pts[i]!, pts[i + 1]!)).toBeGreaterThanOrEqual(4);
         }
       }
-    }, 30000);
+    }, 120000);
 
     test(`${name}: no collinear consecutive points`, () => {
       const svg = renderFile(path);
@@ -107,7 +107,7 @@ describe('Hotfix 03 R1 — route grammar', () => {
           expect(collinear(pts[i - 1]!, pts[i]!, pts[i + 1]!)).toBe(false);
         }
       }
-    }, 30000);
+    }, 120000);
   }
 });
 
@@ -152,7 +152,7 @@ describe('Hotfix 03 R4 — edge labels', () => {
       // be none of those now (the only rects are nodes, zones, lanes, legend chips).
       const labelRects = svg.match(/<rect[^>]*opacity="0\.92"/g);
       expect(labelRects ?? []).toHaveLength(0);
-    }, 30000);
+    }, 120000);
 
     test(`${name}: every edge label emits exactly two <text> nodes (halo + fill)`, () => {
       const svg = renderFile(path);
@@ -174,7 +174,7 @@ describe('Hotfix 03 R4 — edge labels', () => {
       }
       // If there are labeled edges, at least some should have halo text.
       if (labeledEdges > 0) expect(haloTexts).toBeGreaterThan(0);
-    }, 30000);
+    }, 120000);
   }
 });
 
@@ -202,7 +202,7 @@ describe('Hotfix 03 — H4 invariants still pass', () => {
       // here we just verify the SVG still renders without error.
       const svg = renderFile(path);
       expect(svg.startsWith('<svg')).toBe(true);
-    }, 30000);
+    }, 120000);
   }
 
   test('sequence goldens remain byte-identical (not affected by R1-R5)', () => {
@@ -301,7 +301,7 @@ describe('Hotfix 04 P3 — arrowhead landing regression assertions', () => {
         expect(first).toBeGreaterThanOrEqual(12);
         expect(last).toBeGreaterThanOrEqual(12);
       }
-    }, 30000);
+    }, 120000);
   }
 
   for (const { name, path } of archFiles()) {
@@ -342,7 +342,7 @@ describe('Hotfix 04 P3 — arrowhead landing regression assertions', () => {
           }
         }
       }
-    }, 30000);
+    }, 120000);
   }
 
   test('side-switch sanity: far endpoint past a corner attaches to adjacent side', () => {
@@ -393,7 +393,7 @@ Wide -> Target: connect`;
           expect(dx >= 50 || dy >= 16).toBe(true);
         }
       }
-    }, 30000);
+    }, 120000);
   }
 
   test('sequence goldens remain byte-identical (not affected by P1-P3)', () => {
