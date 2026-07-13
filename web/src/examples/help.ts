@@ -721,8 +721,6 @@ arrange rank same UI, API
 arrange T before D
 arrange order T, D, Sub
 arrange align T, Sub
-arrange spacing 60 40
-arrange quality fast
 
 # Notes (left/right only in workflow)
 note right of T: a note`,

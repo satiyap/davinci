@@ -6,7 +6,7 @@ import Toolbar from './components/Toolbar.vue';
 import ErrorPanel from './components/ErrorPanel.vue';
 import HelpPanel from './components/HelpPanel.vue';
 import { parseDiagram, renderDiagram, type Diagnostic } from '@davinci/engine';
-import { setDirection, setSpacing, setQuality, type SpacingPreset } from './composables/useDirectives';
+import { setDirection } from './composables/useDirectives';
 import { useStorage } from './composables/useStorage';
 import { useUrlShare } from './composables/useUrlShare';
 import { useExport } from './composables/useExport';
@@ -41,22 +41,24 @@ const zoom = ref(1);
 const dividerPosition = ref(25);
 const showHelp = ref(false);
 
-// Parse and render (dispatch handles all diagram types)
+// Parse and render (dispatch handles all diagram types). Parsing is cheap
+// and runs every keystroke (so diagnostics stay live), but rendering is
+// debounced — architecture layout races the spacing presets for rule
+// conformance (Hotfix 13 W1), which is too expensive to run per keystroke.
 const parseResult = computed(() => parseDiagram(code.value));
-const svg = computed(() => {
-  if (parseResult.value) {
-    return renderDiagram(parseResult.value, 'default');
-  }
-  return '';
-});
-
+const svg = ref('');
+let renderTimeout: ReturnType<typeof setTimeout> | null = null;
+watch(code, () => {
+  if (renderTimeout) clearTimeout(renderTimeout);
+  renderTimeout = setTimeout(() => {
+    svg.value = parseResult.value ? renderDiagram(parseResult.value, 'default') : '';
+  }, 350);
+}, { immediate: true });
 const errors = computed<Diagnostic[]>(() => parseResult.value?.diagnostics ?? []);
 const diagramType = computed(() => parseResult.value?.kind ?? 'sequence');
 
 // Arrange menu: every control edits the DSL text (single source of truth).
 const handleSetDirection = (dir: 'TB' | 'LR') => { code.value = setDirection(code.value, dir); };
-const handleSetSpacing = (preset: SpacingPreset) => { code.value = setSpacing(code.value, preset); };
-const handleSetQuality = (quality: 'fast' | 'tidy') => { code.value = setQuality(code.value, quality); };
 
 // Save to localStorage on code change (debounced)
 let saveTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -130,8 +132,6 @@ const handleLineClick = (line: number) => {
       @export-png="handleExportPng"
       @show-help="showHelp = true"
       @set-direction="handleSetDirection"
-      @set-spacing="handleSetSpacing"
-      @set-quality="handleSetQuality"
     />
 
     <div ref="containerRef" class="main-container">

@@ -221,9 +221,6 @@ const keywords = [
   { label: 'arrange before', type: 'keyword', info: 'rank(A) < rank(B)', apply: 'arrange A before B' },
   { label: 'arrange order', type: 'keyword', info: 'Fixed relative order within a rank', apply: 'arrange order A, B, C' },
   { label: 'arrange align', type: 'keyword', info: 'Same column (TB) / row (LR)', apply: 'arrange align A, B' },
-  { label: 'arrange spacing', type: 'keyword', info: 'rankGap [nodeGap] px', apply: 'arrange spacing 60 40' },
-  { label: 'arrange quality fast', type: 'keyword', info: 'Use the fast arrange tier', apply: 'arrange quality fast' },
-  { label: 'arrange quality tidy', type: 'keyword', info: 'Use the tidy arrange tier', apply: 'arrange quality tidy' },
   // ——— Architecture diagram keywords ———
   { label: 'diagram architecture', type: 'keyword', info: 'Architecture diagram (zones + nodes)', apply: 'diagram architecture\n' },
   { label: 'zone', type: 'keyword', info: 'A nestable container zone', apply: 'zone "Label"\n' },

@@ -1,19 +1,12 @@
 /**
- * Directive editing for the Arrange menu (Phase 5).
+ * Directive editing for the Arrange menu.
  *
- * Every Arrange control edits the DSL *text* — it inserts or replaces a
- * `direction` / `arrange spacing` / `arrange quality` line in place. No hidden
- * render state: share-URLs, saved files, the CLI, and agents all see the same
- * truth.
+ * The only remaining Arrange control is `direction` — it edits the DSL *text*
+ * in place. `arrange spacing` and `arrange quality` were removed: the engine
+ * always races spacing and always uses the tidy tier, so there is nothing for
+ * the user to tune. No hidden render state: share-URLs, saved files, the CLI,
+ * and agents all see the same truth.
  */
-
-export type SpacingPreset = 'compact' | 'normal' | 'roomy';
-
-const SPACING: Record<SpacingPreset, [number, number]> = {
-  compact: [32, 24],
-  normal: [44, 36],
-  roomy: [64, 52],
-};
 
 /**
  * Replace an existing directive line (matched by `pattern`) in place, or insert
@@ -42,13 +35,4 @@ export function applyDirective(doc: string, pattern: RegExp, newLine: string): s
 
 export function setDirection(doc: string, dir: 'TB' | 'LR'): string {
   return applyDirective(doc, /^\s*direction\s+(TB|LR)\s*$/i, `direction ${dir}`);
-}
-
-export function setSpacing(doc: string, preset: SpacingPreset): string {
-  const [rankGap, nodeGap] = SPACING[preset];
-  return applyDirective(doc, /^\s*arrange\s+spacing\b.*$/i, `arrange spacing ${rankGap} ${nodeGap}`);
-}
-
-export function setQuality(doc: string, quality: 'fast' | 'tidy'): string {
-  return applyDirective(doc, /^\s*arrange\s+quality\b.*$/i, `arrange quality ${quality}`);
 }
