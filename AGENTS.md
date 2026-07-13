@@ -78,7 +78,9 @@ rasterization), it belongs in a front-end, not the engine.
 
 ```bash
 # Engine unit tests + render smoke over every example (from engine/)
-cd engine && bun test
+# Hotfix 13: layout generation is CPU-heavy (spacing race × repair loop); the
+# test script pins --parallel=2 so parallel file execution doesn't thrash.
+cd engine && bun run test
 
 # Web still builds and type-checks (from web/)
 cd web && npm install && npm run build

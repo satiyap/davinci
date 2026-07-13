@@ -53,6 +53,7 @@ coverage/
 # AI assistant local configs (the shared AGENTS.md / CLAUDE.md at the repo
 # root are tracked — they are the canonical agent guide, not local configs)
 .claude/
+.codegraph/
 .kiro/
 .cursor/
 .windsurf/
@@ -61,6 +62,7 @@ coverage/
 
 # AI-worker planning docs (local-only work orders, not shipped docs)
 docs/*implementation*.md
+docs/hotfix-*-spec.md
 
 # Vendor icon asset packages used by the tools/icons/ pipeline. The generated
 # engine/icons/packs/*.ts files ARE committed (data); the source zips are not.
