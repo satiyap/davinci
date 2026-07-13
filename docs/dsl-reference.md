@@ -232,7 +232,7 @@ auto-closes with a `DV2002` warning.
 | `person` / `actor` | head + shoulders figure, label below |
 | `service` | rounded rect, `«service»` tag |
 | `app` | rounded rect, `«app»` tag |
-| `gateway` | hexagon |
+| `gateway` | rounded box with `«gateway»` tag |
 | `database` | vertical cylinder |
 | `cache` | vertical cylinder, `«cache»` tag |
 | `queue` | horizontal cylinder |

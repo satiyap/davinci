@@ -2,7 +2,7 @@
  * Architecture SVG renderer — Phase 2.
  *
  * Paints nested zones (outermost→innermost backgrounds), then edges, then
- * nodes (person/actor, service/app, gateway hexagon, database/cache cylinders,
+ * nodes (person/actor, service/app/gateway boxes, database/cache cylinders,
  * queue, storage, function, external, node), then the layer legend, then the
  * title. Traceability via data-id/data-line; root data-davinci-type="architecture".
  */
@@ -47,6 +47,7 @@ const KIND_FILL: Partial<Record<ArchNodeKind, string>> = {
 
 const STEREOTYPES: Partial<Record<ArchNodeKind, string>> = {
   service: '«service»', app: '«app»', cache: '«cache»', function: '«fn»',
+  gateway: '«gateway»',
 };
 
 /**
@@ -79,10 +80,15 @@ function paintShape(node: ArchNode, r: ArchNodeRect, stroke: string, fill: strin
     case 'person':
     case 'actor': {
       // Detached-head outline bust (Hotfix 08): a free-floating head above a
-      // flat-based shoulder dome — the line-art "User" figure.
+      // flat-based shoulder dome — the line-art "User" figure. The planner
+      // may grow the rect past the measured 44+6+textH (port capacity);
+      // center the bust+label group in the real rect so the label stays
+      // tucked under the shoulders instead of drifting to the rect bottom.
       const cx = x + w / 2;
-      return `<circle cx="${round(cx)}" cy="${round(y + 11)}" r="9" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`
-        + `<path d="M ${round(cx - 19)} ${round(y + 44)} C ${round(cx - 19)} ${round(y + 30)}, ${round(cx - 11)} ${round(y + 23)}, ${round(cx)} ${round(y + 23)} C ${round(cx + 11)} ${round(y + 23)}, ${round(cx + 19)} ${round(y + 30)}, ${round(cx + 19)} ${round(y + 44)} Z" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+      const textH = (node.name || node.id).split('\n').length * NODE_FONT * 1.3;
+      const ty = y + Math.max(0, (h - (44 + 6 + textH)) / 2);
+      return `<circle cx="${round(cx)}" cy="${round(ty + 11)}" r="9" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`
+        + `<path d="M ${round(cx - 19)} ${round(ty + 44)} C ${round(cx - 19)} ${round(ty + 30)}, ${round(cx - 11)} ${round(ty + 23)}, ${round(cx)} ${round(ty + 23)} C ${round(cx + 11)} ${round(ty + 23)}, ${round(cx + 19)} ${round(ty + 30)}, ${round(cx + 19)} ${round(ty + 44)} Z" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
     }
     case 'database':
     case 'cache': {
@@ -94,10 +100,10 @@ function paintShape(node: ArchNode, r: ArchNodeRect, stroke: string, fill: strin
       const capW = 10;
       return `<path d="M ${round(x + capW)},${round(y)} L ${round(x + w - capW)},${round(y)} Q ${round(x + w)},${round(y)} ${round(x + w)},${round(y + h / 2)} Q ${round(x + w)},${round(y + h)} ${round(x + w - capW)},${round(y + h)} L ${round(x + capW)},${round(y + h)} Q ${round(x)},${round(y + h)} ${round(x)},${round(y + h / 2)} Q ${round(x)},${round(y)} ${round(x + capW)},${round(y)} Z" ${common}/>`;
     }
-    case 'gateway': {
-      const off = 14;
-      return `<polygon points="${round(x + off)},${round(y)} ${round(x + w - off)},${round(y)} ${round(x + w)},${round(y + h / 2)} ${round(x + w - off)},${round(y + h)} ${round(x + off)},${round(y + h)} ${round(x)},${round(y + h / 2)}" ${common}/>`;
-    }
+    case 'gateway':
+      // Rounded box like service/app (the hexagon read as off-style next to
+      // the other nodes); the «gateway» stereotype carries the semantics.
+      return `<rect x="${round(x)}" y="${round(y)}" width="${round(w)}" height="${round(h)}" rx="8" ${common}/>`;
     case 'storage': {
       const fold = 12;
       return `<path d="M ${round(x)},${round(y)} L ${round(x + w - fold)},${round(y)} L ${round(x + w)},${round(y + fold)} L ${round(x + w)},${round(y + h)} L ${round(x)},${round(y + h)} Z" ${common}/>` +
@@ -126,9 +132,12 @@ function nodeLabel(node: ArchNode, r: ArchNodeRect, model: ArchitectureModel): s
     svg += `<text x="${round(r.x + r.w / 2)}" y="${round(r.y + STEREO_TAG.size + 2)}" font-family="${FONT_FAMILY}" font-size="${STEREO_TAG.size}" font-weight="${STEREO_TAG.weight}" letter-spacing="${STEREO_TAG.letterSpacing}" fill="${stereoFill}" text-anchor="middle">${esc(stereo.toUpperCase())}</text>`;
     svg += multiline(node.name || node.id, r.x + r.w / 2, r.y + r.h / 2 + STEREO_TAG.size / 2 + 2, NODE_NAME.fill, NODE_FONT, 'middle', NODE_NAME.weight);
   } else if (node.kind === 'person' || node.kind === 'actor') {
-    // label tucked just under the bust's flat base (Hotfix 08)
+    // Label tucked just under the bust's flat base (Hotfix 08). Mirror the
+    // painter's vertical centering (the rect may be port-capacity-grown), so
+    // the label follows the bust instead of the rect bottom.
     const textH = (node.name || node.id).split('\n').length * NODE_FONT * 1.3;
-    svg += multiline(node.name || node.id, r.x + r.w / 2, r.y + r.h - textH / 2, NODE_NAME.fill, NODE_FONT, 'middle', NODE_NAME.weight);
+    const ty = r.y + Math.max(0, (r.h - (44 + 6 + textH)) / 2);
+    svg += multiline(node.name || node.id, r.x + r.w / 2, ty + 44 + 6 + textH / 2, NODE_NAME.fill, NODE_FONT, 'middle', NODE_NAME.weight);
   } else {
     svg += multiline(node.name || node.id, r.x + r.w / 2, r.y + r.h / 2, NODE_NAME.fill, NODE_FONT, 'middle', NODE_NAME.weight);
   }

@@ -97,7 +97,7 @@ export function measureArchNode(node: ArchNode): { w: number; h: number } {
     // 56×56 icon + label beneath
     return { w: Math.max(56, textW + 16), h: 56 + textH + 8 };
   }
-  const hasStereo = ['service', 'app', 'cache', 'function'].includes(node.kind);
+  const hasStereo = ['service', 'app', 'cache', 'function', 'gateway'].includes(node.kind);
   const stereoH = hasStereo ? STEREO_FONT * LINE_H + 2 : 0;
   switch (node.kind) {
     case 'person':
@@ -109,7 +109,9 @@ export function measureArchNode(node: ArchNode): { w: number; h: number } {
     case 'queue':
       return { w: Math.max(textW + 32, 90), h: Math.max(textH + 22, 48) }; // horizontal cylinder
     case 'gateway':
-      return { w: Math.max(textW + 36, 90), h: Math.max(textH + 24, 56) }; // hexagon
+      // Rounded box with «gateway» tag; keeps the old hexagon's footprint
+      // (w/h minimums) so existing layouts don't reshuffle.
+      return { w: Math.max(textW + 36, 90), h: Math.max(textH + stereoH + 16, 56) };
     case 'storage':
       return { w: Math.max(textW + 24, 80), h: Math.max(textH + 18, 52) }; // folded corner
     case 'external':
@@ -133,8 +135,8 @@ export function measureArchNode(node: ArchNode): { w: number; h: number } {
  * label rect — fixing e.g. a cylinder cap clipping its zone border.
  *
  * Painters (svg.ts paintShape) draw every shape *within* (x..x+w, y..y+h):
- * cylinder ellipse caps are centered on y+capH / y+h-capH, the hexagon points
- * touch x and x+w, the person figure fits the reserved height. So the true
+ * cylinder ellipse caps are centered on y+capH / y+h-capH, the person figure
+ * fits the reserved height. So the true
  * bbox equals the rect for all current shapes; this function is the single
  * place to widen it if a painter ever draws outside its rect.
  */
@@ -2237,7 +2239,6 @@ function getThemeLayers(themeName?: string): Record<string, LayerStyle> {
 /** Paint-time shape constants — must match the painters in svg.ts. */
 const DB_CAP_H = 8;   // cylinder cap height (database, cache)
 const QUEUE_CAP_W = 10; // horizontal cylinder cap width (queue)
-const GATEWAY_OFF = 14; // hexagon point inset
 const STORAGE_FOLD = 12; // storage folded-corner size
 const ICON_GLYPH = 56;   // icon node glyph box (must match svg.ts paint)
 
@@ -2279,7 +2280,7 @@ export function legalPortZone(
   const full = () => ({ lo: origin + K, hi: origin + len - K });
   // Center-only with small tolerance: a narrow band around the side midpoint
   // so the fan distribution can spread k edges a few px (avoids duplicate ports
-  // on shapes like gateway vertices or cylinder cap apexes).
+  // on shapes like cylinder cap apexes).
   const center = () => ({ lo: origin + len / 2 - 4, hi: origin + len / 2 + 4 });
 
   switch (kind) {
@@ -2294,20 +2295,6 @@ export function legalPortZone(
       // Horizontal cylinder: top/bottom have a flat middle; left/right are cap apexes.
       if (!vert) return { lo: r.x + QUEUE_CAP_W * 2, hi: r.x + r.w - QUEUE_CAP_W };
       return center();
-    }
-    case 'gateway': {
-      // Hexagon: left/right attach on the sloped edges around the mid-height
-      // vertex — the middle 50% of the height (V3.2: this band scales with the
-      // node so k ports fit at PORT_PITCH; the port x is computed on the true
-      // sloped outline by archPortPoint). Top/bottom are the flat segments.
-      if (vert) {
-        const mid = r.y + r.h / 2;
-        const q = r.h * 0.25;
-        return { lo: mid - q, hi: mid + q };
-      }
-      const flatStart = r.x + GATEWAY_OFF;
-      const flatEnd = r.x + r.w - GATEWAY_OFF;
-      return { lo: flatStart + K, hi: flatEnd - K };
     }
     case 'storage': {
       // Folded corner: full left side; right side excludes the fold area at top;
@@ -2384,8 +2371,7 @@ function routeArchEdges(
 }
 
 /** A port point on the drawn outline (P1) at `pos` along the side, clamped
- *  into the node's legal port zone. The gateway hexagon's left/right ports
- *  land on the sloped edges around the vertex (shape-true). */
+ *  into the node's legal port zone. */
 function archPortPoint(r: ArchNodeRect, kind: ArchNode['kind'], side: Side, pos: number, hasIcon = false): Pt {
   const zone = legalPortZone(kind, r, side, hasIcon);
   const clamped = zone ? Math.max(zone.lo, Math.min(zone.hi, pos)) : pos;
@@ -2398,11 +2384,6 @@ function archPortPoint(r: ArchNodeRect, kind: ArchNode['kind'], side: Side, pos:
       case 'top': return { x: clamped, y: g.y };
       case 'bottom': return { x: clamped, y: g.y + g.h };
     }
-  }
-  if (kind === 'gateway' && isVertSide(side)) {
-    const mid = r.y + r.h / 2;
-    const inset = GATEWAY_OFF * Math.min(1, Math.abs(clamped - mid) / (r.h / 2));
-    return side === 'left' ? { x: r.x + inset, y: clamped } : { x: r.x + r.w - inset, y: clamped };
   }
   switch (side) {
     case 'left': return { x: r.x, y: clamped };

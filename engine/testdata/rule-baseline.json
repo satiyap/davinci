@@ -17,9 +17,8 @@
   },
   "cross-boundary.dsl": {},
   "ott-streaming.dsl": {
-    "I4b": 1,
-    "I4c": 9,
-    "I5": 6,
+    "I4c": 10,
+    "I5": 5,
     "I6": 2
   },
   "resize-straighten.dsl": {
