@@ -1818,10 +1818,24 @@ export function planEdges(
               const score = conflictScore(candidateRoutes);
               // A nudged run adjacent to a port leg changes that leg's length:
               // never let a separation nudge create a new sub-16px stub (the
-              // route-grammar floor) that the conflict score cannot see.
+              // route-grammar floor) that the conflict score cannot see —
+              // nor a tiny jog (a track parked 1px off a port row emits a
+              // 1px bend segment at the junction; grammar floor is 4px).
+              const minSegOf = (rs: PlannedRoute[]): number => {
+                let m = Infinity;
+                for (const r of rs) {
+                  for (let i = 1; i < r.points.length; i++) {
+                    const len = Math.abs(r.points[i]!.x - r.points[i - 1]!.x)
+                      + Math.abs(r.points[i]!.y - r.points[i - 1]!.y);
+                    if (len > 0.01) m = Math.min(m, len);
+                  }
+                }
+                return m;
+              };
               const m0 = computeMetrics(routes), m1 = computeMetrics(candidateRoutes);
               const stubsOk = m1.minSourceStub >= Math.min(m0.minSourceStub, 16) - 0.01
-                && m1.minLandingRun >= Math.min(m0.minLandingRun, 16) - 0.01;
+                && m1.minLandingRun >= Math.min(m0.minLandingRun, 16) - 0.01
+                && minSegOf(candidateRoutes) >= Math.min(minSegOf(routes), 4) - 0.01;
               if (stubsOk && betterConflict(score, best) && (score.crossings + score.fanCrossings) <= (best.crossings + best.fanCrossings)) {
                 routes = candidateRoutes; best = score; improved = true;
                 break;

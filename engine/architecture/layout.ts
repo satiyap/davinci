@@ -1404,6 +1404,19 @@ export function layoutArchitectureCandidate(
       return false;
     };
     const crossOf = (p: Pt) => (direction === 'LR' ? p.y : p.x);
+    // Shortest segment across all routes (route-grammar floor is 4px; the
+    // audit has no rule for it, so repairs must not create tiny jogs).
+    const minSegOf = (routes: ArchEdgeRoute[]): number => {
+      let m = Infinity;
+      for (const r of routes) {
+        for (let i = 1; i < r.points.length; i++) {
+          const len = Math.abs(r.points[i]!.x - r.points[i - 1]!.x)
+            + Math.abs(r.points[i]!.y - r.points[i - 1]!.y);
+          if (len > 0.01) m = Math.min(m, len);
+        }
+      }
+      return m;
+    };
     // Mirrors the H4 routing-quality invariant: two distinct edges must not
     // attach to one node at the exact same port point.
     const portsDistinct = (routes: ArchEdgeRoute[]): boolean => {
@@ -1660,12 +1673,51 @@ export function layoutArchitectureCandidate(
           if (seg.si + 1 === last) return seg.route.edge.to;
           return null;
         };
+        // Port-slide (§1.3 move tier): a port-leg hug — e.g. one edge
+        // departing a node a few px from another edge landing on the facing
+        // node, both legs pinned by independent port allocations — can't be
+        // fixed by mkShift (no interior bends), and translating the whole
+        // node usually breaks higher-ranked rules. Slide the port itself
+        // within its legal band, dragging the neighbour bend to stay
+        // orthogonal (portsDistinct/I8 in the acceptance guard keep it legal).
+        const portSlide = (seg: HugSeg, delta: number) => (): ArchEdgeRoute[] | null => {
+          const pts0 = seg.route.points;
+          const last = pts0.length - 1;
+          if (pts0.length < 3) return null; // straight edge: one end sliding would go diagonal
+          const ownIdx = seg.si === 0 ? 0 : (seg.si + 1 === last ? last : -1);
+          if (ownIdx < 0) return null; // interior run — mkShift's job
+          const nodeId = ownIdx === 0 ? seg.route.edge.from : seg.route.edge.to;
+          const n = nodeMap.get(nodeId); const rect = nodeRects.get(nodeId);
+          if (!n || !rect) return null;
+          const side = nearestSide(rect, pts0[ownIdx]!);
+          if (isVertSide(side) !== (direction === 'LR')) return null;
+          const want = crossOf(pts0[ownIdx]!) + delta;
+          const op = archPortPoint(rect, n.kind, side, want, !!n.icon);
+          if (Math.abs(crossOf(op) - want) > 0.5) return null; // clamped — no room in the band
+          const ri = edgeRoutes.indexOf(seg.route);
+          if (ri < 0) return null;
+          const cand = edgeRoutes.map((rr, k) => k === ri
+            ? makeRoute(rr.edge, rr.points.map((p) => ({ ...p })))
+            : { ...rr });
+          const me = cand[ri]!;
+          const nb = ownIdx === 0 ? 1 : last - 1;
+          me.points[ownIdx]!.x = op.x; me.points[ownIdx]!.y = op.y;
+          if (direction === 'LR') me.points[nb]!.y = op.y; else me.points[nb]!.x = op.x;
+          me.points = collapseRoute(me.points);
+          relabelAll(cand);
+          return cand;
+        };
         const repairs: (() => ArchEdgeRoute[] | null)[] = [];
         for (const [seg, partner] of [[bestPair.a, bestPair.b], [bestPair.b, bestPair.a]] as const) {
           for (const delta of deltasFor(seg, partner)) repairs.push(mkShift(seg, delta));
         }
-        // A port-leg side can't be shifted in place — translate its node so
-        // the whole port row moves off the corridor.
+        // Port-leg sides: slide the port within its band first; translating
+        // the whole node off the corridor is the coarser fallback.
+        for (const [seg, partner] of [[bestPair.a, bestPair.b], [bestPair.b, bestPair.a]] as const) {
+          if (portOwner(seg)) for (const delta of deltasFor(seg, partner)) {
+            repairs.push(portSlide(seg, delta));
+          }
+        }
         for (const [seg, partner] of [[bestPair.a, bestPair.b], [bestPair.b, bestPair.a]] as const) {
           const owner = portOwner(seg);
           if (owner) for (const delta of deltasFor(seg, partner)) {
@@ -1748,6 +1800,7 @@ export function layoutArchitectureCandidate(
     // shift can unlock a previously stuck repair).
     let budget = 64;
     runRepairLoop = () => {
+      dejog();
       let audit = auditArchitecture({ width: 0, height: 0, nodeRects, zoneBoxes, edgeRoutes } as ArchitectureLayout);
       const unrepairable = new Set<string>();
       while (audit.violations.length > 0 && budget > 0) {
@@ -1770,12 +1823,72 @@ export function layoutArchitectureCandidate(
             // a repair can slide two edges onto one lane/port unseen.
             && next.objectives.overlaps <= audit.objectives.overlaps
             && portsDistinct(cand)
+            && minSegOf(cand) >= Math.min(minSegOf(edgeRoutes), 4) - 0.01
             && routesOrthogonal(cand);
           emit(`repair:${v.rule}`, audit.objectives, next.objectives, ok, targetOf(v));
           if (ok) { edgeRoutes = cand; audit = next; budget--; accepted = true; break; }
           restoreRects(snap);
         }
         if (!accepted) unrepairable.add(keyOf(v));
+      }
+    };
+    // De-jog: absorb sub-4px S-jogs (route-grammar floor). The tidy passes
+    // patch endpoints+neighbours and can park a run 1px off the adjacent
+    // one (e.g. a 1px node translate); RoutedScore has no term for it and
+    // the audit no rule, so it needs its own normalization. Snapping one of
+    // the two parallel neighbour runs onto the other removes the jog; when
+    // the snapped run ends at a port the port slides within its legal band.
+    const dejog = () => {
+      let audit0 = auditArchitecture({ width: 0, height: 0, nodeRects, zoneBoxes, edgeRoutes } as ArchitectureLayout);
+      for (let guard = 0; guard < 16; guard++) {
+        let fixed = false;
+        outer:
+        for (let ri = 0; ri < edgeRoutes.length; ri++) {
+          const pts = edgeRoutes[ri]!.points;
+          // Tiny jog between pts[j] and pts[j+1], with a parallel run on
+          // each side (so both neighbours exist).
+          for (let j = 1; j + 2 <= pts.length - 1; j++) {
+            const len = Math.abs(pts[j + 1]!.x - pts[j]!.x) + Math.abs(pts[j + 1]!.y - pts[j]!.y);
+            if (len < 0.01 || len >= 4) continue;
+            const snapX = Math.abs(pts[j + 1]!.x - pts[j]!.x) > 0.01; // the axis the jog spans
+            // Snap one neighbour run onto the other's track (both options).
+            for (const [moveLo, moveHi, srcIdx] of [[j + 1, j + 2, j], [j - 1, j, j + 1]] as const) {
+              const cand = edgeRoutes.map((rr, k) => k === ri
+                ? makeRoute(rr.edge, rr.points.map((p) => ({ ...p })))
+                : { ...rr });
+              const me = cand[ri]!;
+              const target = snapX ? pts[srcIdx]!.x : pts[srcIdx]!.y;
+              const endIdx = moveHi === pts.length - 1 ? moveHi : (moveLo === 0 ? moveLo : -1);
+              if (endIdx >= 0) {
+                // The run ends at a port — re-seat it within the legal band.
+                const nodeId = endIdx === 0 ? me.edge.from : me.edge.to;
+                const n = nodeMap.get(nodeId); const rect = nodeRects.get(nodeId);
+                if (!n || !rect) continue;
+                const portAbsorbs = snapX ? direction !== 'LR' : direction === 'LR';
+                if (!portAbsorbs) continue; // jog along the port's main axis
+                const side = nearestSide(rect, pts[endIdx]!);
+                const op = archPortPoint(rect, n.kind, side, target, !!n.icon);
+                if (Math.abs((direction === 'LR' ? op.y : op.x) - target) > 0.5) continue;
+                me.points[endIdx]!.x = op.x; me.points[endIdx]!.y = op.y;
+                const inner = endIdx === 0 ? moveHi : moveLo;
+                if (snapX) me.points[inner]!.x = target; else me.points[inner]!.y = target;
+              } else {
+                for (const k of [moveLo, moveHi]) {
+                  if (snapX) me.points[k]!.x = target; else me.points[k]!.y = target;
+                }
+              }
+              me.points = collapseRoute(me.points);
+              const next = auditArchitecture({ width: 0, height: 0, nodeRects, zoneBoxes, edgeRoutes: cand } as ArchitectureLayout);
+              const ok = RULE_ORDER.every((r) => next.perRule[r] <= audit0.perRule[r])
+                && next.objectives.crossings <= audit0.objectives.crossings
+                && next.objectives.overlaps <= audit0.objectives.overlaps
+                && portsDistinct(cand) && routesOrthogonal(cand)
+                && minSegOf(cand) > minSegOf(edgeRoutes);
+              if (ok) { edgeRoutes = cand; audit0 = next; fixed = true; break outer; }
+            }
+          }
+        }
+        if (!fixed) break;
       }
     };
     runRepairLoop();
@@ -1832,8 +1945,9 @@ export function layoutArchitectureCandidate(
 
   // Second repair pass: the corridor separation and zone refit above moved
   // geometry with no audit guard — anything they re-broke gets one more
-  // fixed-point pass. The canvas trim below is a uniform shift of every
-  // coordinate and cannot change any rule measurement.
+  // fixed-point pass (dejog runs inside via the wrapper). The canvas trim
+  // below is a uniform shift of every coordinate and cannot change any rule
+  // measurement.
   runRepairLoop?.();
 
   // 6. Canvas trim (H5.3). Compute the true content bounding box over nodes,
