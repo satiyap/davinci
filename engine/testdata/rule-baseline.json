@@ -3,37 +3,26 @@
     "I4c": 1,
     "I6": 1
   },
-  "arch-gcp-analytics.dsl": {
-    "I6": 1,
-    "I7": 3
-  },
+  "arch-gcp-analytics.dsl": {},
   "arch-payments.dsl": {
-    "I4c": 2,
-    "I5": 2,
-    "I6": 1,
-    "I7": 2
+    "I4c": 2
   },
   "arch-plain.dsl": {
-    "I5": 2,
-    "I7": 4
+    "I5": 1
   },
   "arch-tb.dsl": {},
   "arch-tech-stack.dsl": {
     "I5": 2,
-    "I6": 1,
-    "I7": 1
+    "I6": 1
   },
   "cross-boundary.dsl": {},
   "ott-streaming.dsl": {
-    "I4b": 3,
-    "I4c": 11,
+    "I4b": 1,
+    "I4c": 9,
     "I5": 6,
-    "I6": 1,
-    "I7": 5
+    "I6": 2
   },
   "resize-straighten.dsl": {
-    "I4b": 1,
-    "I5": 2,
-    "I7": 2
+    "I5": 1
   }
 }

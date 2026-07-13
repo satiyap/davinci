@@ -318,9 +318,10 @@ export interface WfArrangeHints {
   before: [string, string][]; // arrange A before B → rank(A) < rank(B)
   order: string[][];          // arrange order A, B, C → fixed relative order within a rank
   align: string[][];          // arrange align A, B → same column (TB) / row (LR)
-  /** Spacing overrides — set INTERNALLY by the architecture spacing race
-   *  (Hotfix 13 W1), never by a DSL directive (`arrange spacing` was removed:
-   *  the engine races the presets and picks by rule conformance). */
+  /** Spacing overrides. Unset → the architecture spacing race (Hotfix 13 W1)
+   *  sets them internally per raced preset and picks by rule conformance.
+   *  An explicit `arrange spacing X Y` directive PINS the gaps and skips the
+   *  race entirely (`arrange spacing auto` clears any pin → race). */
   rankGap?: number;
   nodeGap?: number;
   /** Arrange tier. `arrange quality` was removed (always tidy); this stays for

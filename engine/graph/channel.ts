@@ -1750,13 +1750,37 @@ export function planEdges(
       for (let pass = 0; pass < 6 && nudgeBudget > 0; pass++) {
         const all: CSeg[] = [];
         for (const p of plans) if (!p.straight) all.push(...carrierSegs(p));
+        // Detect hugs on the EMITTED routes, not on carrier segments alone: a
+        // port leg (the landing run into a node's port row) is not a carrier
+        // segment, yet it hugs corridors exactly like one (the OTT
+        // Auth->UserDB port row vs the Thumb->Media carrier ran 1px apart for
+        // 842px and was invisible to a carrier-only pair scan). Each hug side
+        // is then mapped back to a nudgeable carrier track — a port leg
+        // itself cannot be nudged, but its partner usually can.
+        interface RSeg { ei: number; vert: boolean; track: number; lo: number; hi: number; }
+        const rsegs: RSeg[] = [];
+        for (const r of routes) {
+          for (let i = 0; i < r.points.length - 1; i++) {
+            const a = r.points[i]!, b = r.points[i + 1]!;
+            if (Math.abs(a.x - b.x) < 0.25 && Math.abs(a.y - b.y) < 0.25) continue;
+            const vert = Math.abs(a.x - b.x) < 0.25;
+            rsegs.push({
+              ei: r.index, vert, track: vert ? a.x : a.y,
+              lo: vert ? Math.min(a.y, b.y) : Math.min(a.x, b.x),
+              hi: vert ? Math.max(a.y, b.y) : Math.max(a.x, b.x),
+            });
+          }
+        }
+        const matchCarrier = (s: RSeg): CSeg | undefined => all.find((c) =>
+          c.ei === s.ei && c.vert === s.vert && Math.abs(c.track - s.track) < 0.5
+          && Math.min(c.hi, s.hi) - Math.max(c.lo, s.lo) > -0.5);
         // Find the worst parallel-hug pair (largest overlap run first) and try
         // to nudge it apart; one accepted nudge per pass keeps the search
         // deterministic and bounded.
         const hugs: [number, number][] = [];
-        for (let i = 0; i < all.length; i++) {
-          for (let j = i + 1; j < all.length; j++) {
-            const a = all[i]!, b = all[j]!;
+        for (let i = 0; i < rsegs.length; i++) {
+          for (let j = i + 1; j < rsegs.length; j++) {
+            const a = rsegs[i]!, b = rsegs[j]!;
             if (a.ei === b.ei || a.vert !== b.vert) continue;
             const gap = Math.abs(a.track - b.track);
             const overlap = Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo);
@@ -1766,17 +1790,19 @@ export function planEdges(
         if (hugs.length === 0) break;
         // Sort by overlap descending so the worst pair is resolved first.
         hugs.sort((x, y) => {
-          const ox = Math.min(all[x[0]!]!.hi, all[x[1]!]!.hi) - Math.max(all[x[0]!]!.lo, all[x[1]!]!.lo);
-          const oy = Math.min(all[y[0]!]!.hi, all[y[1]!]!.hi) - Math.max(all[y[0]!]!.lo, all[y[1]!]!.lo);
+          const ox = Math.min(rsegs[x[0]!]!.hi, rsegs[x[1]!]!.hi) - Math.max(rsegs[x[0]!]!.lo, rsegs[x[1]!]!.lo);
+          const oy = Math.min(rsegs[y[0]!]!.hi, rsegs[y[1]!]!.hi) - Math.max(rsegs[y[0]!]!.lo, rsegs[y[1]!]!.lo);
           return oy - ox;
         });
         let improved = false;
         for (const [i, j] of hugs) {
           if (nudgeBudget <= 0) break;
-          const a = all[i]!, b = all[j]!;
+          const sides = [matchCarrier(rsegs[i]!), matchCarrier(rsegs[j]!)]
+            .filter((c): c is CSeg => !!c);
+          if (sides.length === 0) continue; // both sides are port legs — planner can't help
           // Try nudging each side's track by ±TRACK_PITCH; keep the first that
           // improves the conflict score without regressing overlaps/zoneHits.
-          for (const seg of [a, b]) {
+          for (const seg of sides) {
             const key = `${seg.ei}:${seg.ci}`;
             const orig = trackPos.get(key);
             if (orig === undefined) continue;
@@ -1790,7 +1816,13 @@ export function planEdges(
               trackPos.set(key, cand);
               const candidateRoutes = emitRoutes();
               const score = conflictScore(candidateRoutes);
-              if (betterConflict(score, best) && (score.crossings + score.fanCrossings) <= (best.crossings + best.fanCrossings)) {
+              // A nudged run adjacent to a port leg changes that leg's length:
+              // never let a separation nudge create a new sub-16px stub (the
+              // route-grammar floor) that the conflict score cannot see.
+              const m0 = computeMetrics(routes), m1 = computeMetrics(candidateRoutes);
+              const stubsOk = m1.minSourceStub >= Math.min(m0.minSourceStub, 16) - 0.01
+                && m1.minLandingRun >= Math.min(m0.minLandingRun, 16) - 0.01;
+              if (stubsOk && betterConflict(score, best) && (score.crossings + score.fanCrossings) <= (best.crossings + best.fanCrossings)) {
                 routes = candidateRoutes; best = score; improved = true;
                 break;
               }

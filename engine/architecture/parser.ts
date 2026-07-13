@@ -45,6 +45,11 @@ const ARCH_PATTERNS = {
   arrangeBefore: /^\s*arrange\s+(\S+)\s+before\s+(\S+)\s*$/i,
   arrangeOrder: /^\s*arrange\s+order\s+(.+)$/i,
   arrangeAlign: /^\s*arrange\s+align\s+(.+)$/i,
+  // `arrange spacing X Y` PINS the gaps and skips the Hotfix 13 W1 spacing
+  // race; `arrange spacing auto` (or simply no directive) races the presets
+  // and picks by rule conformance.
+  arrangeSpacingAuto: /^\s*arrange\s+spacing\s+auto\s*$/i,
+  arrangeSpacing: /^\s*arrange\s+spacing\s+(\d+)(?:\s+(\d+))?\s*$/i,
 };
 
 const ARCH_KEYWORDS = [
@@ -126,6 +131,14 @@ export function parseArchitecture(input: string): ArchitectureModel {
     if (m) { hints.order.push((m[1] ?? '').split(',').map((s) => s.trim()).filter(Boolean)); continue; }
     m = line.match(ARCH_PATTERNS.arrangeAlign);
     if (m) { hints.align.push((m[1] ?? '').split(',').map((s) => s.trim()).filter(Boolean)); continue; }
+    m = line.match(ARCH_PATTERNS.arrangeSpacingAuto);
+    if (m) { hints.rankGap = undefined; hints.nodeGap = undefined; continue; }
+    m = line.match(ARCH_PATTERNS.arrangeSpacing);
+    if (m) {
+      hints.rankGap = parseInt(m[1]!, 10);
+      if (m[2]) hints.nodeGap = parseInt(m[2], 10);
+      continue;
+    }
 
     m = line.match(ARCH_PATTERNS.iconpack);
     if (m) { iconpacks.push((m[1] ?? '').toLowerCase()); continue; }

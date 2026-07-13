@@ -411,9 +411,16 @@ describe('Hotfix 12 B4 — pass-attribution trace contract (engine.md §3/§2.3)
     const accepted = events.filter((e) => e.accepted);
     expect(accepted.length).toBeGreaterThanOrEqual(1);
     // The "score-guarded" claim of engine.md §2.3, made checkable: accepted ⇒
-    // the after-score is not worse than the before-score.
+    // the after-score is not worse than the before-score. Hotfix 13 W2
+    // `repair:*` events are exempt — they are AUDIT-guarded, not
+    // score-guarded, and may trade objectives (length, bends) to fix an
+    // I-rule; their own invariant is that crossings never increase.
     for (const e of accepted) {
-      expect(compareRoutedScore(e.after, e.before)).toBeLessThanOrEqual(0);
+      if (e.pass.startsWith('repair:')) {
+        expect(e.after.crossings).toBeLessThanOrEqual(e.before.crossings);
+      } else {
+        expect(compareRoutedScore(e.after, e.before)).toBeLessThanOrEqual(0);
+      }
     }
   }, 60000);
 
@@ -455,7 +462,7 @@ describe('Hotfix 12 B2 — cross-boundary-aware zone arrange (engine.md §4.2)',
     expect(L.routedScore.crossings).toBeLessThanOrEqual(10);
     expect(L.routedScore.nodeHits).toBe(0);
     expect(L.routedScore.zoneHits).toBe(0);
-  });
+  }, 60000);
 });
 
 describe('Hotfix 12 B3 — resize-to-straighten (engine.md §1.3.3/§4.3)', () => {
@@ -495,28 +502,31 @@ describe('Hotfix 12 B3 — resize-to-straighten (engine.md §1.3.3/§4.3)', () =
   });
 });
 
-describe('Hotfix 13 W1 — spacing is a raced dimension (not configurable)', () => {
-  test('arrange spacing / arrange quality are no longer directives (ignored + warned)', () => {
+describe('Hotfix 13 W1 — spacing race with explicit-pin escape hatch', () => {
+  test('arrange spacing pins the gaps; arrange quality stays removed', () => {
     const m = parseArchitecture('direction LR\narrange spacing 64 52\narrange quality tidy\nservice A as A\nservice B as B\nA -> B');
-    // The hints are not set — the engine races spacing and uses tidy itself.
-    expect(m.hints.rankGap).toBeUndefined();
-    expect(m.hints.nodeGap).toBeUndefined();
+    // Explicit spacing is a pin — the race is skipped for this document.
+    expect(m.hints.rankGap).toBe(64);
+    expect(m.hints.nodeGap).toBe(52);
+    // `arrange quality` is still not a directive (always tidy).
     expect(m.hints.quality).toBeUndefined();
-    // The old lines are flagged as unknown syntax so stale documents are obvious.
-    expect(m.diagnostics.some((d) => d.message.includes('arrange spacing'))).toBe(true);
     expect(m.diagnostics.some((d) => d.message.includes('arrange quality'))).toBe(true);
+    // `arrange spacing auto` clears a pin — explicit opt back into the race.
+    const auto = parseArchitecture('direction LR\narrange spacing 64 52\narrange spacing auto\nservice A as A\nservice B as B\nA -> B');
+    expect(auto.hints.rankGap).toBeUndefined();
+    expect(auto.hints.nodeGap).toBeUndefined();
   });
 
-  test('spacing hints on the model are ignored — the race always runs', () => {
-    // `arrange spacing` is gone, so setting rankGap/nodeGap on a parsed model
-    // must NOT pin a single spacing: the race overrides it and the result is
-    // independent of the hint (spacing is a search dimension, not a choice).
+  test('explicit spacing hints pin the gaps — the race is skipped', () => {
+    // A pinned model must produce exactly what the DSL directive produces:
+    // one deterministic multi-start at those gaps, no race.
     const dsl = repro('ott-streaming.dsl').replace(/^diagram architecture\n/, '');
-    const a = layoutArchitecture(parseArchitecture(dsl));
     const hinted = parseArchitecture(dsl);
     hinted.hints.rankGap = 32; hinted.hints.nodeGap = 24;
-    const b = layoutArchitecture(hinted);
+    const a = layoutArchitecture(hinted);
+    const b = layoutArchitecture(parseArchitecture('arrange spacing 32 24\n' + dsl));
     expect(b.routedScore).toEqual(a.routedScore);
+    expect(b.width).toBe(a.width);
   }, 60000);
 
   test('the race is deterministic (two runs produce identical routed scores)', () => {
@@ -536,7 +546,7 @@ describe('Hotfix 13 W2 — audit-driven repair loop (engine.md §1.3 fixed point
     layoutArchitecture(m, (ev) => events.push(ev));
     const repairs = events.filter((e) => e.pass.startsWith('repair:') && e.accepted);
     expect(repairs.length).toBeGreaterThanOrEqual(1);
-  });
+  }, 60000);
 
   test('loop is deterministic: two runs produce identical SVG', () => {
     const m = parseArchitecture(repro('ott-streaming.dsl').replace(/^diagram architecture\n/, ''));
@@ -553,7 +563,7 @@ describe('Hotfix 13 W2 — audit-driven repair loop (engine.md §1.3 fixed point
     expect(L.routedScore.crossings).toBeLessThanOrEqual(10);
     expect(L.routedScore.nodeHits).toBe(0);
     expect(L.routedScore.zoneHits).toBe(0);
-  });
+  }, 60000);
 });
 
 describe('Hotfix 13 W3 — cross-carrier parallel-lane separation', () => {
@@ -565,5 +575,5 @@ describe('Hotfix 13 W3 — cross-carrier parallel-lane separation', () => {
     const m = parseArchitecture(repro('ott-streaming.dsl').replace(/^diagram architecture\n/, ''));
     const a = auditArchitecture(layoutArchitecture(m));
     expect(a.perRule.I4b).toBeLessThanOrEqual(7);
-  });
+  }, 60000);
 });

@@ -171,6 +171,30 @@ function compareRoutedScoreNoArea(a: RoutedScore, b: RoutedScore): number {
 
 /** Run the full multi-start (scored + finalists + round-2 + W2 loop) at one
  *  spacing, returning the winning layout. */
+/** Rule-conformance selection key. Hard classes are the planner-enforced
+ *  invariants the repair loop refuses to touch (any count here is a defect);
+ *  soft classes are the repairable aesthetics. Ordering: fewest hard, then
+ *  fewest soft, then smallest soft magnitude (so an 11px stub loses to a
+ *  34px stub even at equal counts). */
+const HARD_RULES = ['I1', 'I2', 'I3', 'I4a', 'I8'] as const;
+const SOFT_RULES = ['I4b', 'I4c', 'I5', 'I6', 'I7'] as const;
+function auditSelectionKey(layout: ArchitectureLayout): [number, number, number] {
+  const a = auditArchitecture(layout);
+  let hard = HARD_RULES.reduce((s, r) => s + a.perRule[r], 0);
+  // engine.md I5 distinguishes the 36px aesthetic rule from the 12px
+  // mangled-head HARD floor: an I5 stub short enough to corrupt the arrowhead
+  // (magnitude > 36 - 12) counts as a hard violation — a candidate must never
+  // win the race by trading a mangled arrowhead for a shorter debt list.
+  hard += a.violations.filter((v) => v.rule === 'I5' && (v.magnitude ?? 0) > 24).length;
+  const soft = SOFT_RULES.reduce((s, r) => s + a.perRule[r], 0);
+  const mag = a.violations.reduce(
+    (s, v) => s + ((SOFT_RULES as readonly string[]).includes(v.rule) ? (v.magnitude ?? 0) : 0), 0);
+  return [hard, soft, mag];
+}
+function compareAuditKeys(a: [number, number, number], b: [number, number, number]): number {
+  return (a[0] - b[0]) || (a[1] - b[1]) || (Math.abs(a[2] - b[2]) > 0.5 ? a[2] - b[2] : 0);
+}
+
 function runMultiStart(model: ArchitectureModel, trace?: TraceFn, repairLoop = true): ArchitectureLayout {
   const seeds: ArrangeSeed[] = ['declaration', 'topology', 'topology-reverse', 'reverse'];
   const plans: ArrangeSeedPlan[] = [...seeds];
@@ -201,7 +225,15 @@ function runMultiStart(model: ArchitectureModel, trace?: TraceFn, repairLoop = t
     ...round2,
     ...scored.map(({ plan, layout }) => ({ plan, swaps: false, round2: false, layout })),
   ];
-  candidates.sort((a, b) => compareRoutedScore(a.layout.routedScore, b.layout.routedScore));
+  // Winner by the contract's tier order: I-rule conformance first,
+  // RoutedScore as the tiebreak. Picking by score alone let a
+  // lower-crossings candidate beat a finalist the repair loop had made
+  // rule-better, undoing the repairs at selection time. Conformance is a
+  // composite, not a raw total: a candidate that trades a hard invariant
+  // (I8 fan crossing) for two soft ones (stubs) must still lose.
+  const keys = new Map(candidates.map((c) => [c, auditSelectionKey(c.layout)] as const));
+  candidates.sort((a, b) => compareAuditKeys(keys.get(a)!, keys.get(b)!)
+    || compareRoutedScore(a.layout.routedScore, b.layout.routedScore));
   const winner = candidates[0]!;
   if (trace) {
     return layoutArchitectureCandidate(model, winner.plan, winner.swaps, trace, winner.round2, repairLoop);
@@ -213,24 +245,30 @@ export function layoutArchitecture(model: ArchitectureModel, trace?: TraceFn): A
   if ((model.hints.quality ?? 'tidy') !== 'tidy' || model.nodes.length > 80) {
     return layoutArchitectureCandidate(model, 'declaration', true, trace, false, true);
   }
-  // W1 — race the spacing presets and pick by rule conformance. `arrange
-  // spacing` is no longer a DSL directive (the engine races and picks the most
-  // conformant spacing itself); spacing is a search dimension, not a choice.
+  // Explicit `arrange spacing X Y` PINS the gaps — the race is skipped
+  // entirely and output is identical to the pre-race engine at those gaps.
+  // Absence of the directive (or `arrange spacing auto`) races.
+  if (model.hints.rankGap != null || model.hints.nodeGap != null) {
+    return runMultiStart(model, trace);
+  }
+  // W1 — race the spacing presets and pick by rule conformance: spacing is a
+  // search dimension, not a required user choice.
   let best: ArchitectureLayout | undefined;
-  let bestTotal = Infinity;
+  let bestKey: [number, number, number] | undefined;
   let bestScore: RoutedScore | undefined;
-  let bestSpacing: [number, number] | undefined;
   for (const [rg, ng] of SPACING_RACE) {
     const raced: ArchitectureModel = { ...model, hints: { ...model.hints, rankGap: rg, nodeGap: ng } };
     const layout = runMultiStart(raced, trace);
+    const key = auditSelectionKey(layout);
     const audit = auditArchitecture(layout);
-    const total = Object.values(audit.perRule).reduce((s, v) => s + v, 0);
-    // Winner: fewest I-rule violations, then RoutedScore with area excluded.
-    if (total < bestTotal || (total === bestTotal && bestScore && compareRoutedScoreNoArea(audit.objectives, bestScore) < 0)) {
-      bestTotal = total; best = layout; bestScore = audit.objectives; bestSpacing = [rg, ng];
+    // Winner: rule conformance (hard classes, then soft, then soft
+    // magnitude), then RoutedScore with area excluded (a roomier layout is
+    // never penalized for its canvas size).
+    const cmp = bestKey ? compareAuditKeys(key, bestKey) : -1;
+    if (cmp < 0 || (cmp === 0 && bestScore && compareRoutedScoreNoArea(audit.objectives, bestScore) < 0)) {
+      bestKey = key; best = layout; bestScore = audit.objectives;
     }
   }
-  void bestSpacing;
   return best!;
 }
 
@@ -1129,9 +1167,18 @@ export function layoutArchitectureCandidate(
               isFrom ? op : far, isFrom ? far : op,
             ]));
           }
+          // A 2-point route that can't reach the far cross would go diagonal
+          // if only its own endpoint moved — leave it untouched.
+          if (pts.length < 3) {
+            return makeRoute(route.edge, pts);
+          }
           const op = archPortPoint(rect, n.kind, side, target, !!n.icon);
-          if (direction === 'LR') { pts[ownIdx]!.y = op.y; pts[ownIdx]!.x = op.x; }
-          else { pts[ownIdx]!.x = op.x; pts[ownIdx]!.y = op.y; }
+          // Re-seat the own port AND drag its neighbour bend along the cross
+          // axis, so the approach segment stays perpendicular to the side
+          // (the endpoint alone sliding along the side would go diagonal).
+          const nbIdx = isFrom ? 1 : pts.length - 2;
+          if (direction === 'LR') { pts[ownIdx]!.x = op.x; pts[ownIdx]!.y = op.y; pts[nbIdx]!.y = op.y; }
+          else { pts[ownIdx]!.x = op.x; pts[ownIdx]!.y = op.y; pts[nbIdx]!.x = op.x; }
           return makeRoute(route.edge, collapseRoute(pts));
         });
         const allPts = candidateRoutes.map((r) => r.points);
@@ -1142,7 +1189,8 @@ export function layoutArchitectureCandidate(
         }
         decollideLabels(candidateRoutes);
         const candScore = geometryScore(candidateRoutes);
-        const ok = compareRoutedScore(candScore, bestScore) < 0 && !regressesRule(candidateRoutes);
+        const ok = compareRoutedScore(candScore, bestScore) < 0 && !regressesRule(candidateRoutes)
+          && routesOrthogonal(candidateRoutes);
         emit('resize', bestScore, candScore, ok, n.id);
         if (ok) {
           edgeRoutes = candidateRoutes;
@@ -1302,10 +1350,19 @@ export function layoutArchitectureCandidate(
   // strict Pareto improvement on the rule vector (no class may increase, total
   // strictly decreases) and may not regress crossings (O1 guard) — so the loop
   // can only help and the ratchet holds by construction.
+  let runRepairLoop: (() => void) | undefined;
   if (repairLoop && (hints.quality ?? 'tidy') === 'tidy') {
-    const snapRects = () => new Map([...nodeRects.values()].map((r) => [r.id, { ...r }] as const));
+    // Snapshot BOTH nodeRects and zoneBoxes: reroute() → routeArchEdges
+    // mutates zone geometry too (planner V3 feedback), and a rejected repair
+    // that restored only node rects would leave every later candidate — and
+    // the final layout — evaluated against silently drifted zone boxes.
+    const snapRects = () => ({
+      nodes: new Map([...nodeRects.values()].map((r) => [r.id, { ...r }] as const)),
+      zones: new Map([...zoneBoxes.values()].map((z) => [z.id, { ...z }] as const)),
+    });
     const restoreRects = (s: ReturnType<typeof snapRects>) => {
-      for (const r of nodeRects.values()) Object.assign(r, s.get(r.id));
+      for (const r of nodeRects.values()) Object.assign(r, s.nodes.get(r.id));
+      for (const z of zoneBoxes.values()) Object.assign(z, s.zones.get(z.id));
     };
     const relabelAll = (routes: ArchEdgeRoute[]) => {
       const allPts = routes.map((r) => r.points);
@@ -1316,10 +1373,12 @@ export function layoutArchitectureCandidate(
       }
       decollideLabels(routes);
     };
-    // The full-planner reroute is the cost driver; cap it per candidate so the
-    // loop stays tractable. Targeted repairs (translate/recenter/reanchor) are
-    // cheap and do the fine work; reroute is a coarse last resort.
-    let rerouteBudget = 8;
+    // Reroute cap is a runaway safeguard ONLY (generation time is explicitly
+    // not a concern — engine.md non-goals). It must never starve later rule
+    // classes: at 8 it was exhausted by I4b/I4c attempts before I5 ever ran,
+    // and every I5 repair silently no-oped because all of them end in
+    // reroute(). Sized to the repair budget so it cannot bind first.
+    let rerouteBudget = 64;
     const reroute = (): ArchEdgeRoute[] | null => {
       if (rerouteBudget <= 0) return null;
       rerouteBudget--;
@@ -1345,23 +1404,62 @@ export function layoutArchitectureCandidate(
       return false;
     };
     const crossOf = (p: Pt) => (direction === 'LR' ? p.y : p.x);
+    // Mirrors the H4 routing-quality invariant: two distinct edges must not
+    // attach to one node at the exact same port point.
+    const portsDistinct = (routes: ArchEdgeRoute[]): boolean => {
+      const seen = new Map<string, Set<string>>();
+      for (const r of routes) {
+        const first = r.points[0]!, last = r.points[r.points.length - 1]!;
+        for (const [nodeId, pt] of [[r.edge.from, first], [r.edge.to, last]] as const) {
+          const k = `${Math.round(pt.x * 2)},${Math.round(pt.y * 2)}`;
+          if (!seen.has(nodeId)) seen.set(nodeId, new Set());
+          if (seen.get(nodeId)!.has(k)) return false;
+          seen.get(nodeId)!.add(k);
+        }
+      }
+      return true;
+    };
     const LABEL_END_PAD = 14; // mirror of route.ts clearLabelAnchor END_PAD (I7)
+    const TRACK_CLEAR = 12;   // mirror of channel.ts / audit.ts (I4b)
+    const LANDING_MIN = 36;   // mirror of audit.ts (I5)
     const routeOf = (from: string, to: string) => edgeRoutes.find((r) => r.edge.from === from && r.edge.to === to);
 
     const RULE_ORDER: RuleId[] = ['I1', 'I2', 'I3', 'I4a', 'I4b', 'I4c', 'I5', 'I6', 'I7', 'I8'];
     const ruleRank = (r: RuleId) => RULE_ORDER.indexOf(r);
     const totalOf = (a: RuleAudit) => Object.values(a.perRule).reduce((s, v) => s + v, 0);
+    // Per-class magnitude sums: a repair must not deepen a class it doesn't
+    // count-change (e.g. shrink a 20px stub to 4px — same I5 count, far worse).
+    const magSumOf = (a: RuleAudit, r: RuleId) =>
+      a.violations.reduce((s, v) => s + (v.rule === r ? (v.magnitude ?? 0) : 0), 0);
     const keyOf = (v: RuleViolation) =>
       `${v.rule}|${v.edge ? v.edge.join('>') : ''}|${v.node ?? ''}|${v.zone ?? ''}|${v.at ? Math.round(v.at.x) + ',' + Math.round(v.at.y) : ''}`;
     const targetOf = (v: RuleViolation) => v.node ?? (v.edge ? v.edge.join('>') : '') ?? v.zone ?? '';
 
+    // Targeted node translate: move the node on the cross axis and patch its
+    // incident edges' endpoint + neighbour bend (the same orthogonality-safe
+    // patch the tidy translate pass uses). Deliberately NOT a planner rerun:
+    // a full routeArchEdges from post-tidy positions violates the planner's
+    // band assumptions and routes through nodes — it never passes the guard.
     const tryTranslateCross = (nodeId: string, delta: number): ArchEdgeRoute[] | null => {
       const n = nodeMap.get(nodeId); const rect = nodeRects.get(nodeId);
       if (!n || !rect || Math.abs(delta) < 0.5) return null;
       const next = direction === 'LR' ? { ...rect, y: rect.y + delta } : { ...rect, x: rect.x + delta };
       if (!ownZonePadOk(n, next) || collidesSibling(nodeId, next)) return null;
       if (direction === 'LR') rect.y += delta; else rect.x += delta;
-      return reroute();
+      const cand = edgeRoutes.map((route) => {
+        const pts = route.points.map((p) => ({ ...p }));
+        if (route.edge.from === nodeId && pts.length >= 2) {
+          if (direction === 'LR') { pts[0]!.y += delta; pts[1]!.y += delta; }
+          else { pts[0]!.x += delta; pts[1]!.x += delta; }
+        } else if (route.edge.to === nodeId && pts.length >= 2) {
+          const last = pts.length - 1;
+          if (direction === 'LR') { pts[last]!.y += delta; pts[last - 1]!.y += delta; }
+          else { pts[last]!.x += delta; pts[last - 1]!.x += delta; }
+        }
+        return makeRoute(route.edge, collapseRoute(pts));
+      });
+      relabelAll(cand);
+      return cand;
     };
 
     const repairsFor = (v: RuleViolation): (() => ArchEdgeRoute[] | null)[] => {
@@ -1372,6 +1470,43 @@ export function layoutArchitectureCandidate(
         const isFrom = route.edge.from === v.node;
         const own = isFrom ? pts[0]! : pts[pts.length - 1]!;
         const far = isFrom ? pts[pts.length - 1]! : pts[0]!;
+        // Jog-merge: a short stub usually ends in a small perpendicular jog
+        // onto a longer run. Translating the node so its port lines up with
+        // the run AFTER the jog merges stub+jog into one long run. (Aligning
+        // with the far endpoint instead — the old delta — moves the node by
+        // the whole corridor offset and fixes nothing: the stub run lies on
+        // the MAIN axis, which a cross translate doesn't touch.)
+        const jogMerge = (): ArchEdgeRoute[] | null => {
+          if (pts.length < 4) return null;
+          const after = isFrom ? pts[2]! : pts[pts.length - 3]!;
+          return tryTranslateCross(v.node!, crossOf(after) - crossOf(own));
+        };
+        // Push-bend: when the stub is short because the adjacent perpendicular
+        // run sits too close to the node, shift that run outward (both bend
+        // points, staying orthogonal) until the stub reaches LANDING_MIN.
+        const pushBend = (): ArchEdgeRoute[] | null => {
+          if (pts.length < 4) return null; // adjacent run must be interior
+          const bendA = isFrom ? 1 : pts.length - 3;
+          const stub = Math.abs(pts[bendA]!.x - own.x) + Math.abs(pts[bendA]!.y - own.y);
+          const need = LANDING_MIN - stub;
+          if (need <= 0) return null;
+          const horizontalStub = Math.abs(pts[bendA]!.y - own.y) < 0.25;
+          const sign = horizontalStub
+            ? Math.sign(pts[bendA]!.x - own.x) : Math.sign(pts[bendA]!.y - own.y);
+          if (sign === 0) return null;
+          const ri = edgeRoutes.indexOf(route);
+          if (ri < 0) return null;
+          const cand = edgeRoutes.map((rr, k) => k === ri
+            ? makeRoute(rr.edge, rr.points.map((p) => ({ ...p })))
+            : { ...rr });
+          const me = cand[ri]!;
+          const a = me.points[bendA]!, b = me.points[bendA + 1]!;
+          if (horizontalStub) { a.x += sign * need; b.x += sign * need; }
+          else { a.y += sign * need; b.y += sign * need; }
+          me.points = collapseRoute(me.points);
+          relabelAll(cand);
+          return cand;
+        };
         const delta = crossOf(far) - crossOf(own);
         const resize = (): ArchEdgeRoute[] | null => {
           const n = nodeMap.get(v.node!)!; const rect = nodeRects.get(v.node!)!;
@@ -1393,7 +1528,7 @@ export function layoutArchitectureCandidate(
           if (collidesSibling(v.node!, box) || !ownZonePadOk(n, box)) return null;
           return reroute();
         };
-        return [() => tryTranslateCross(v.node!, delta), resize, reroute];
+        return [jogMerge, pushBend, () => tryTranslateCross(v.node!, delta), resize, reroute];
       }
       if (v.rule === 'I6' && v.node) {
         const recenter = (): ArchEdgeRoute[] | null => {
@@ -1444,24 +1579,140 @@ export function layoutArchitectureCandidate(
           const delta = cz < zc ? -TRACK_PITCH : TRACK_PITCH;
           return tryTranslateCross(pick, delta);
         };
-        return [reroute, nudge];
+        // §1.3 repair order: geometry moves before routing tricks.
+        return [nudge, reroute];
       }
-      if (v.rule === 'I4b') return [reroute];
+      if (v.rule === 'I4b' && edge) {
+        // Targeted lane separation: recompute the worst hug involving this
+        // edge from the live routes, then shift the offending straight run
+        // (or its partner's) away by TRACK_PITCH — moving both bend points of
+        // the run keeps everything orthogonal. A global reroute re-solves the
+        // whole diagram and essentially never passes the Pareto guard, so it
+        // is the last resort, not the only move.
+        interface HugSeg { route: ArchEdgeRoute; si: number; track: number; lo: number; hi: number; vert: boolean; }
+        const segsOf = (route: ArchEdgeRoute): HugSeg[] => {
+          const out: HugSeg[] = [];
+          for (let i = 0; i < route.points.length - 1; i++) {
+            const a = route.points[i]!, b = route.points[i + 1]!;
+            if (Math.abs(a.x - b.x) < 0.25 && Math.abs(a.y - b.y) < 0.25) continue;
+            const vert = Math.abs(a.x - b.x) < 0.25;
+            out.push({
+              route, si: i, vert, track: vert ? a.x : a.y,
+              lo: vert ? Math.min(a.y, b.y) : Math.min(a.x, b.x),
+              hi: vert ? Math.max(a.y, b.y) : Math.max(a.x, b.x),
+            });
+          }
+          return out;
+        };
+        const mine = routeOf(edge[0]!, edge[1]!);
+        if (!mine) return [reroute];
+        let bestPair: { a: HugSeg; b: HugSeg; overlap: number } | undefined;
+        const mySegs = segsOf(mine);
+        for (const other of edgeRoutes) {
+          if (other === mine) continue;
+          for (const sb of segsOf(other)) {
+            for (const sa of mySegs) {
+              if (sa.vert !== sb.vert) continue;
+              const gap = Math.abs(sa.track - sb.track);
+              const overlap = Math.min(sa.hi, sb.hi) - Math.max(sa.lo, sb.lo);
+              if (gap < 0.5 || gap >= TRACK_CLEAR || overlap <= 8) continue;
+              if (!bestPair || overlap > bestPair.overlap) bestPair = { a: sa, b: sb, overlap };
+            }
+          }
+        }
+        if (!bestPair) return [reroute];
+        // Candidate deltas for separating a run from its partner: both sides
+        // of the partner, both a comfortable TRACK_PITCH move and the MINIMAL
+        // legal move (barely past TRACK_CLEAR) — tight corridors (a third
+        // lane on one side, a zone-border band on the other) often admit only
+        // the minimal slot.
+        const deltasFor = (seg: HugSeg, partner: HugSeg): number[] => {
+          const gap = Math.abs(seg.track - partner.track);
+          const away = seg.track >= partner.track ? 1 : -1;
+          const out = [
+            away * TRACK_PITCH,
+            away * (TRACK_CLEAR + 1 - gap),
+            -away * (gap + TRACK_PITCH),
+            -away * (gap + TRACK_CLEAR + 1),
+          ].filter((d, i, arr) => Math.abs(d) > 0.5 && arr.findIndex((x) => Math.abs(x - d) < 0.5) === i);
+          return out;
+        };
+        const mkShift = (seg: HugSeg, delta: number) => (): ArchEdgeRoute[] | null => {
+          const last = seg.route.points.length - 1;
+          // Both bend points of the run must be interior — shifting a port
+          // point would detach the edge from its node.
+          if (seg.si < 1 || seg.si + 1 > last - 1) return null;
+          const ri = edgeRoutes.indexOf(seg.route);
+          if (ri < 0) return null;
+          const cand = edgeRoutes.map((rr, k) => k === ri
+            ? makeRoute(rr.edge, rr.points.map((p) => ({ ...p })))
+            : { ...rr });
+          const me = cand[ri]!;
+          const a = me.points[seg.si]!, b = me.points[seg.si + 1]!;
+          if (seg.vert) { a.x += delta; b.x += delta; } else { a.y += delta; b.y += delta; }
+          me.points = collapseRoute(me.points);
+          relabelAll(cand);
+          return cand;
+        };
+        const portOwner = (seg: HugSeg): string | null => {
+          const last = seg.route.points.length - 1;
+          if (seg.si === 0) return seg.route.edge.from;
+          if (seg.si + 1 === last) return seg.route.edge.to;
+          return null;
+        };
+        const repairs: (() => ArchEdgeRoute[] | null)[] = [];
+        for (const [seg, partner] of [[bestPair.a, bestPair.b], [bestPair.b, bestPair.a]] as const) {
+          for (const delta of deltasFor(seg, partner)) repairs.push(mkShift(seg, delta));
+        }
+        // A port-leg side can't be shifted in place — translate its node so
+        // the whole port row moves off the corridor.
+        for (const [seg, partner] of [[bestPair.a, bestPair.b], [bestPair.b, bestPair.a]] as const) {
+          const owner = portOwner(seg);
+          if (owner) for (const delta of deltasFor(seg, partner)) {
+            repairs.push(() => tryTranslateCross(owner, delta));
+          }
+        }
+        repairs.push(reroute);
+        return repairs;
+      }
       if (v.rule === 'I7' && edge) {
+        // Every candidate array must SHALLOW-COPY every route: decollideLabels
+        // mutates labelX/labelY, and a rejected attempt must not leak label
+        // moves into the live edgeRoutes.
+        const copyAll = (): ArchEdgeRoute[] => edgeRoutes.map((rr) => ({ ...rr }));
         const reanchor = (): ArchEdgeRoute[] | null => {
           const r = routeOf(edge[0]!, edge[1]!); if (!r || !r.edge.label || r.labelW <= 0) return null;
           const ri = edgeRoutes.indexOf(r);
-          const cand = edgeRoutes.map((rr, i) => i === ri ? { ...r, points: r.points.map((p) => ({ ...p })) } : rr);
+          const cand = copyAll();
           const me = cand[ri]!;
-          let best: Pt | null = null;
+          // Candidate anchors: every segment midpoint, longest segment first.
+          // No minimum-length filter — the audit re-runs on the candidate and
+          // is the judge of whether the anchor actually satisfies I7; a hard
+          // labelW+28 cutoff left short client edges with no candidates at all.
+          const mids: { m: Pt; len: number }[] = [];
           for (let i = 0; i < me.points.length - 1; i++) {
             const a = me.points[i]!, b = me.points[i + 1]!;
             const len = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
-            if (len < me.labelW + 28) continue;
-            const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-            const d0 = Math.hypot(m.x - me.points[0]!.x, m.y - me.points[0]!.y);
-            const dN = Math.hypot(m.x - me.points[me.points.length - 1]!.x, m.y - me.points[me.points.length - 1]!.y);
-            if (d0 < LABEL_END_PAD || dN < LABEL_END_PAD) continue;
+            if (len < 1) continue;
+            mids.push({ m: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, len });
+          }
+          mids.sort((x, y) => y.len - x.len);
+          // Mirror the audit's I7 measurement exactly: distance from the pill
+          // RECTANGLE (not the label center) to each endpoint must clear
+          // LABEL_END_PAD — a center-distance filter under-counts by up to
+          // labelW/2 and picks anchors the audit still rejects.
+          const pillClears = (m: Pt): boolean => {
+            const pill = { x: m.x - me.labelW / 2, y: m.y - 8, w: me.labelW, h: 16 };
+            for (const ep of [me.points[0]!, me.points[me.points.length - 1]!]) {
+              const dx = Math.max(pill.x - ep.x, 0, ep.x - (pill.x + pill.w));
+              const dy = Math.max(pill.y - ep.y, 0, ep.y - (pill.y + pill.h));
+              if (Math.hypot(dx, dy) < LABEL_END_PAD) return false;
+            }
+            return true;
+          };
+          let best: Pt | null = null;
+          for (const { m } of mids) {
+            if (!pillClears(m)) continue;
             const pill = { x: m.x - me.labelW / 2, y: m.y - 8, w: me.labelW, h: 16 };
             const hits = [...nodeRects.values()].some((n) => n.id !== me.edge.from && n.id !== me.edge.to
               && pill.x < n.x + n.w && n.x < pill.x + pill.w
@@ -1474,44 +1725,60 @@ export function layoutArchitectureCandidate(
           decollideLabels(cand);
           return cand;
         };
-        const perp = (): ArchEdgeRoute[] | null => {
+        // ±24, not ±12: the pill is 8px half-height, so a 12px nudge leaves
+        // the pill edge 4px from the line — still inside LABEL_END_PAD.
+        const perp = (dy: number) => (): ArchEdgeRoute[] | null => {
           const r = routeOf(edge[0]!, edge[1]!); if (!r || !r.edge.label || r.labelW <= 0) return null;
           const ri = edgeRoutes.indexOf(r);
-          const cand = edgeRoutes.map((rr, i) => i === ri ? { ...r } : rr);
-          const me = cand[ri]!;
-          me.labelY += 12;
+          const cand = copyAll();
+          cand[ri]!.labelY += dy;
           decollideLabels(cand);
           return cand;
         };
-        return [reanchor, perp];
+        return [reanchor, perp(24), perp(-24)];
       }
       // I1/I3/I4a/I8 — invariant-tier, planner-enforced; no cosmetic repair.
       return [];
     };
 
-    let audit = auditArchitecture({ width: 0, height: 0, nodeRects, zoneBoxes, edgeRoutes } as ArchitectureLayout);
+    // Re-runnable: post-loop stages (separateExternals, zone refit) mutate
+    // geometry without an audit guard and can re-break repaired rules, so the
+    // loop runs once here and once again after those stages. The budget is
+    // shared across passes; the unrepairable set is fresh per pass (a stage
+    // shift can unlock a previously stuck repair).
     let budget = 64;
-    const unrepairable = new Set<string>();
-    while (audit.violations.length > 0 && budget > 0) {
-      const remaining = audit.violations.filter((v) => !unrepairable.has(keyOf(v)));
-      if (remaining.length === 0) break;
-      remaining.sort((a, b) => ruleRank(a.rule) - ruleRank(b.rule) || (b.magnitude ?? 0) - (a.magnitude ?? 0));
-      const v = remaining[0]!;
-      let accepted = false;
-      for (const repair of repairsFor(v)) {
-        const snap = snapRects();
-        const cand = repair();
-        if (!cand) { restoreRects(snap); continue; }
-        const next = auditArchitecture({ width: 0, height: 0, nodeRects, zoneBoxes, edgeRoutes: cand } as ArchitectureLayout);
-        const ok = totalOf(next) < totalOf(audit)
-          && RULE_ORDER.every((r) => next.perRule[r] <= audit.perRule[r])
-          && next.objectives.crossings <= audit.objectives.crossings;
-        emit(`repair:${v.rule}`, audit.objectives, next.objectives, ok, targetOf(v));
-        if (ok) { edgeRoutes = cand; audit = next; budget--; accepted = true; break; }
-        restoreRects(snap);
+    runRepairLoop = () => {
+      let audit = auditArchitecture({ width: 0, height: 0, nodeRects, zoneBoxes, edgeRoutes } as ArchitectureLayout);
+      const unrepairable = new Set<string>();
+      while (audit.violations.length > 0 && budget > 0) {
+        const remaining = audit.violations.filter((v) => !unrepairable.has(keyOf(v)));
+        if (remaining.length === 0) break;
+        remaining.sort((a, b) => ruleRank(a.rule) - ruleRank(b.rule) || (b.magnitude ?? 0) - (a.magnitude ?? 0));
+        const v = remaining[0]!;
+        let accepted = false;
+        for (const repair of repairsFor(v)) {
+          const snap = snapRects();
+          const cand = repair();
+          if (!cand) { restoreRects(snap); continue; }
+          const next = auditArchitecture({ width: 0, height: 0, nodeRects, zoneBoxes, edgeRoutes: cand } as ArchitectureLayout);
+          const ok = totalOf(next) < totalOf(audit)
+            && RULE_ORDER.every((r) => next.perRule[r] <= audit.perRule[r]
+              && magSumOf(next, r) <= magSumOf(audit, r) + 1)
+            && next.objectives.crossings <= audit.objectives.crossings
+            // The audit has no rule for collinear segment overlaps or shared
+            // port points — guard them via the objective scorer directly, or
+            // a repair can slide two edges onto one lane/port unseen.
+            && next.objectives.overlaps <= audit.objectives.overlaps
+            && portsDistinct(cand)
+            && routesOrthogonal(cand);
+          emit(`repair:${v.rule}`, audit.objectives, next.objectives, ok, targetOf(v));
+          if (ok) { edgeRoutes = cand; audit = next; budget--; accepted = true; break; }
+          restoreRects(snap);
+        }
+        if (!accepted) unrepairable.add(keyOf(v));
       }
-      if (!accepted) unrepairable.add(keyOf(v));
-    }
+    };
+    runRepairLoop();
   }
 
   // Re-run the corridor separation: router-driven zone growth may have
@@ -1562,6 +1829,12 @@ export function layoutArchitectureCandidate(
       zb.h = maxY - minY + PADDING_TOP + PADDING_BOTTOM;
     }
   }
+
+  // Second repair pass: the corridor separation and zone refit above moved
+  // geometry with no audit guard — anything they re-broke gets one more
+  // fixed-point pass. The canvas trim below is a uniform shift of every
+  // coordinate and cannot change any rule measurement.
+  runRepairLoop?.();
 
   // 6. Canvas trim (H5.3). Compute the true content bounding box over nodes,
   // zones, edge routes and edge labels, then shift everything to a fixed margin
@@ -2026,6 +2299,21 @@ function archPortPoint(r: ArchNodeRect, kind: ArchNode['kind'], side: Side, pos:
 }
 
 /** Build an ArchEdgeRoute with label anchor at the longest segment midpoint. */
+/** True when every segment of every route is axis-aligned. Candidate-mutating
+ *  passes must never accept a diagonal segment: the router is orthogonal-only,
+ *  no audit rule sees orthogonality, and RoutedScore actively rewards the
+ *  shorter diagonal — so this is the one guard that can catch a bad endpoint
+ *  patch (the Hotfix 13 `resize` diagonal-landing bug). */
+function routesOrthogonal(routes: ArchEdgeRoute[]): boolean {
+  for (const r of routes) {
+    for (let i = 1; i < r.points.length; i++) {
+      const a = r.points[i - 1]!, b = r.points[i]!;
+      if (Math.abs(a.x - b.x) > 0.25 && Math.abs(a.y - b.y) > 0.25) return false;
+    }
+  }
+  return true;
+}
+
 function makeRoute(e: ArchEdge, points: Pt[]): ArchEdgeRoute {
   let bestI = 0, bestLen = -1;
   for (let i = 0; i < points.length - 1; i++) {

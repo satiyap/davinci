@@ -145,6 +145,8 @@ always still renders.
 | `arrange A before B` | `rank(A) < rank(B)` |
 | `arrange order A, B, C` | fixed relative left→right (TB) order within a rank |
 | `arrange align A, B` | same column (TB) / row (LR) |
+| `arrange spacing 60 40` | pin `rankGap` `[nodeGap]` pixels (skips the spacing race) |
+| `arrange spacing auto` | race the spacing presets and pick by rule conformance (the default when no spacing directive is present) |
 
 Unknown ids drop the constraint with a `DV4002` warning. Contradictory
 constraints (cyclic `before`, conflicting `order`) emit `DV4001` and the
