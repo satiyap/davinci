@@ -199,7 +199,7 @@ const keywords = [
   { label: 'bottomparticipants true', type: 'keyword', info: 'Show participants at bottom', apply: 'bottomparticipants true' },
   { label: 'bottomparticipants false', type: 'keyword', info: 'Hide bottom participants', apply: 'bottomparticipants false' },
   { label: 'participantspacing', type: 'keyword', info: 'Set minimum participant spacing', apply: 'participantspacing 10' },
-  { label: 'theme', type: 'keyword', info: 'Set theme (default, vivid, corporate, ocean, earth, neon)', apply: 'theme vivid' },
+  { label: 'theme', type: 'keyword', info: 'Set theme (default, vivid, corporate, ocean, earth, neon, casual)', apply: 'theme vivid' },
   // ——— Workflow diagram keywords ———
   { label: 'diagram sequence', type: 'keyword', info: 'Sequence diagram (default)', apply: 'diagram sequence\n' },
   { label: 'diagram workflow', type: 'keyword', info: 'Workflow/flowchart diagram', apply: 'diagram workflow\n' },

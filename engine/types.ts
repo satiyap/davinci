@@ -520,6 +520,14 @@ export interface Theme {
   archNodeStroke?: string;
   archEdge?: string;
   archEdgeLabel?: string;
+  // ——— Sketch mode (the `casual` theme) ———
+  /** Hand-drawn look: shapes and edges get a deterministic wobble filter
+   *  (SVG feTurbulence/feDisplacementMap); node strokes collapse to the
+   *  theme ink color. Text is NOT displaced — `fontFamily` carries the
+   *  handwritten feel instead. */
+  sketch?: boolean;
+  /** Font-family override substituted at render assembly. */
+  fontFamily?: string;
 }
 
 export interface Position {

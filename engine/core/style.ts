@@ -11,6 +11,8 @@
  * restyled by this module beyond markers they already share.
  */
 
+import { FONT_FAMILY } from './text';
+
 /** Orthogonal edge stroke (workflow + architecture). */
 export const EDGE_STROKE = { color: '#475569', width: 1.5 } as const;
 
@@ -58,6 +60,32 @@ export function filledArrowMarker(id: string, color: string = EDGE_STROKE.color,
 /** Open "cross"/rejected marker (kept small to match the filled marker box). */
 export function crossArrowMarker(id: string, color: string = EDGE_STROKE.color): string {
   return `<marker id="${id}" markerWidth="10" markerHeight="10" refX="5" refY="5" orient="auto"><path d="M1,1 L9,9 M1,9 L9,1" stroke="${color}" stroke-width="1.5" fill="none"/></marker>`;
+}
+
+/**
+ * Hand-drawn wobble filter (casual theme). Deterministic feTurbulence +
+ * feDisplacementMap — a fixed seed keeps golden renders byte-identical
+ * (NEVER Math.random). Referenced by many elements, so it uses the default
+ * objectBoundingBox filter units with a small -5%/110% region expansion.
+ */
+/**
+ * Open "V" arrowhead marker (casual theme): two strokes meeting at the tip,
+ * no fill. Mirrors filledArrowMarker's box/refX conventions so line endpoints
+ * land the same, including the reverse variant.
+ */
+export function openArrowMarker(id: string, color: string = EDGE_STROKE.color, reverse = false): string {
+  const path = reverse ? 'M 9 1 L 1 5 L 9 9' : 'M 1 1 L 9 5 L 1 9';
+  const refX = reverse ? 1.5 : 8.5;
+  return `<marker id="${id}" markerWidth="7" markerHeight="7" viewBox="0 0 10 10" refX="${refX}" refY="5" orient="auto"><path d="${path}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>`;
+}
+
+/**
+ * Substitute the theme font stack into an assembled SVG. Falsy fontFamily is a
+ * no-op. Uses split/join (not regex) because FONT_FAMILY holds commas/quotes.
+ */
+export function applyThemeFont(svg: string, fontFamily?: string): string {
+  if (!fontFamily) return svg;
+  return svg.split(`font-family="${FONT_FAMILY}"`).join(`font-family="${fontFamily}"`);
 }
 
 /**

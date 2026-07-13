@@ -128,6 +128,39 @@ export const themes: Record<string, Theme> = {
       externalservice: { primary: '#94A3B8', background: '#F8FAFC' },
     },
   },
+  // casual = hand-drawn Excalidraw-style look (EDA-visuals aesthetic): white
+  // canvas, #1e1e1e ink, Open Color tints, wobble filter + handwritten font
+  // stack applied by the renderers via `sketch`/`fontFamily`.
+  casual: {
+    ...wfPalette,
+    name: 'Casual',
+    background: '#ffffff',
+    // sequence: grape-tinted participants, ink messages (EDA-visuals producer boxes)
+    participantFill: '#eebefa', participantStroke: '#1e1e1e', participantText: '#1e1e1e',
+    lifelineStroke: '#adb5bd',
+    messageStroke: '#1e1e1e', messageText: '#1e1e1e',
+    activationFill: '#ffec99', activationStroke: '#1e1e1e',
+    noteFill: '#fff9db', noteStroke: '#f08c00', noteText: '#5c4a03',
+    fragmentStroke: '#868e96', fragmentFill: '#f8f9fa', fragmentText: '#343a40',
+    titleText: '#1e1e1e',
+    // workflow: Open Color tinted fills, ink strokes everywhere
+    wfStartFill: '#b2f2bb', wfStartStroke: '#1e1e1e',
+    wfTaskFill: '#a5d8ff', wfTaskStroke: '#1e1e1e',
+    wfDecisionFill: '#ffec99', wfDecisionStroke: '#1e1e1e',
+    wfIoFill: '#ffd8a8', wfIoStroke: '#1e1e1e',
+    wfSubprocessFill: '#d0bfff', wfSubprocessStroke: '#1e1e1e',
+    wfWaitFill: '#e9ecef', wfWaitStroke: '#1e1e1e',
+    laneFill: '#f8f9fa', laneLabel: '#343a40',
+    wfEdge: '#1e1e1e', wfEdgeLabel: '#495057',
+    wfNoteFill: '#fff9db', wfNoteStroke: '#f08c00',
+    // architecture: ink outlines; per-kind tints are applied in the renderer
+    zoneLabel: '#343a40',
+    archNodeFill: '#ffffff', archNodeStroke: '#1e1e1e',
+    archEdge: '#1e1e1e', archEdgeLabel: '#495057',
+    // sketch mode
+    sketch: true,
+    fontFamily: "'Segoe Print', 'Comic Sans MS', 'Chalkboard SE', 'Comic Neue', cursive",
+  },
 };
 
 export function getTheme(name: string): Theme {

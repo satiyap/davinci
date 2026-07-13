@@ -373,7 +373,9 @@ Set the diagram color theme.
 theme vivid
 ```
 
-Available themes: `default`, `vivid`, `corporate`, `ocean`, `earth`, `neon`.
+Available themes: `default`, `vivid`, `corporate`, `ocean`, `earth`, `neon`, `casual`.
+
+`casual` gives a hand-drawn sketch look (Excalidraw-style wobble, handwritten font); the hand-drawn wobble applies to workflow and architecture diagrams.
 
 | Theme | Preview |
 |---|---|

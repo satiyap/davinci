@@ -566,3 +566,38 @@ describe('Hotfix 12 B1 — rulebook audit matrix (per fixture × per rule, ratch
     }
   });
 });
+
+describe('casual theme — hand-drawn sketch mode', () => {
+  const dsl = `diagram architecture
+theme casual
+title: Sketch
+service "Orders" as A
+queue "Bus" as B
+database "DB" as C
+A -> B: publish
+B -> C: store`;
+
+  test('sketch mode: generated rough geometry, handwritten font, deterministic', () => {
+    const svg = renderDiagram(parseDiagram(dsl));
+    // The SVG-filter approximation is gone — no wobble filter anywhere.
+    expect(svg).not.toContain('dv-sketch');
+    // handwritten font substituted for every text element
+    expect(svg).toContain("font-family=\"'Segoe Print'");
+    // ink strokes + Open Color tints on kinds
+    expect(svg).toContain('#eebefa'); // service grape tint
+    expect(svg).toContain('#ffec99'); // queue yellow tint
+    // rough strokes use round line joins/caps
+    expect(svg).toContain('stroke-linecap="round"');
+    // roughjs-style geometry renders as cubic bezier ("C") segments
+    expect((svg.match(/C ?-?[\d.]/g) ?? []).length).toBeGreaterThan(1);
+    // determinism: same DSL → byte-identical SVG (fixed per-element seeds)
+    const svg2 = renderDiagram(parseDiagram(dsl));
+    expect(svg2).toBe(svg);
+  });
+
+  test('non-sketch themes carry no sketch markup', () => {
+    const svg = renderDiagram(parseDiagram(dsl.replace('theme casual\n', '')));
+    expect(svg).not.toContain('dv-sketch');
+    expect(svg).not.toContain('Segoe Print');
+  });
+});

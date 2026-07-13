@@ -75,11 +75,19 @@ describe('parser — notes, fragments, meta', () => {
 });
 
 describe('themes', () => {
-  test('six built-in themes exist', () => {
-    expect(Object.keys(themes)).toEqual(['default', 'vivid', 'corporate', 'ocean', 'earth', 'neon']);
+  test('seven built-in themes exist', () => {
+    expect(Object.keys(themes)).toEqual(['default', 'vivid', 'corporate', 'ocean', 'earth', 'neon', 'casual']);
   });
   test('getTheme falls back to default for unknown', () => {
     expect(getTheme('nope')).toBe(getTheme('default'));
+  });
+  test('casual is the only sketch theme', () => {
+    expect(getTheme('casual').sketch).toBe(true);
+    expect(getTheme('casual').fontFamily).toBeTruthy();
+    for (const name of ['default', 'vivid', 'corporate', 'ocean', 'earth', 'neon']) {
+      expect(getTheme(name).sketch).toBeUndefined();
+      expect(getTheme(name).fontFamily).toBeUndefined();
+    }
   });
 });
 
