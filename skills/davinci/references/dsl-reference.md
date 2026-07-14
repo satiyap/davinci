@@ -69,7 +69,7 @@ A workflow (flowchart) diagram is declared with `diagram workflow`. Layout is
 | Line | Meaning |
 |---|---|
 | `title: <text>` | Diagram title (top-center) |
-| `direction TB` / `direction LR` | Rank axis. Default `TB`. `LR` transposes with horizontal text |
+| `direction TD` / `direction LR` | Rank axis. Default `TD`. `LR` transposes with horizontal text (`TB` is accepted as an alias for `TD`) |
 | `theme <name>` | Theme selection |
 | `arrange <hint>` | Auto-arrange constraint (see **Arrange hints** below) |
 
@@ -143,10 +143,8 @@ always still renders.
 |---|---|
 | `arrange rank same A, B, C` | force the listed ids onto one rank |
 | `arrange A before B` | `rank(A) < rank(B)` |
-| `arrange order A, B, C` | fixed relative left→right (TB) order within a rank |
-| `arrange align A, B` | same column (TB) / row (LR) |
-| `arrange spacing 60 40` | pin `rankGap` `[nodeGap]` pixels (skips the spacing race) |
-| `arrange spacing auto` | race the spacing presets and pick by rule conformance (the default when no spacing directive is present) |
+| `arrange order A, B, C` | fixed relative left→right (TD) order within a rank |
+| `arrange align A, B` | same column (TD) / row (LR) |
 
 Unknown ids drop the constraint with a `DV4002` warning. Contradictory
 constraints (cyclic `before`, conflicting `order`) emit `DV4001` and the
@@ -166,7 +164,7 @@ constraints (cyclic `before`, conflicting `order`) emit `DV4001` and the
 ```
 diagram workflow
 title: Order Fulfillment
-direction TB
+direction TD
 
 start Begin
 task "Validate order" as Validate
@@ -200,10 +198,11 @@ Layout is edge-driven and recursive (zones are laid out as super-nodes).
 | Line | Meaning |
 |---|---|
 | `title: <text>` | Diagram title |
-| `direction LR` / `direction TB` | Rank axis. Default `LR` |
+| `direction LR` / `direction TD` | Rank axis. Default `LR` (`TB` is accepted as an alias for `TD`) |
 | `theme <name>` | Theme selection |
 | `arrange <hint>` | Auto-arrange constraint (same grammar as workflow) |
-| `layer <name> <ids>` | Assign nodes to a color layer (renders a legend) |
+| `layers auto` | Kind-derived default layers + legend (see **Layers & bands**) |
+| `layer <name> ["Label"] [#primary #background] [:] <ids>` | Assign nodes to a color layer (renders a legend); auto-colored from a palette when no colors given |
 | `layerstyle ["Label" as] <name> #primary #background` | Define a layer's colors |
 | `iconpack <name>` | Declare an icon pack (Phase 3) |
 
@@ -213,13 +212,17 @@ Nestable named containers (max depth 4):
 
 ```
 zone "Display Name" [#fill]           # generic zone
+zone "Display Name" as Alias          # aliased zone (referenceable as zone:Alias)
 zone vpc "Prod VPC"                    # typed zone (Phase 3; unknown kind → DV2003 warning)
   ...nodes, nested zones...
 end zone
 ```
 
 `end zone` without an open zone is a `DV2001` error. An unclosed zone at EOF
-auto-closes with a `DV2002` warning.
+auto-closes with a `DV2002` warning. A zone may carry an `as Alias` so arrange
+hints can target it with `zone:Alias` (or `zone:"Display Name"`). An alias that
+collides with a node id or another zone's alias is dropped with a `DV0001`
+warning; the zone still parses.
 
 ### Nodes
 
@@ -248,14 +251,81 @@ from edges are kind `node` (+ `DV1001` warning).
 
 Same grammar as workflow. Labels conventionally name the protocol/verb.
 `-->` is dashed (convention: async). `<->` is allowed and renders arrowheads at
-both ends.
+both ends. `=>` is an **emphasis** edge (heavier stroke, darker color, drawn
+above normal edges) marking the hot path; `<=>` is bidirectional emphasis. `=>`
+is solid-only (`==>` is an error → `DV0001` suggesting `=>`).
+
+| Edge | Meaning |
+|---|---|
+| `A -> B` | solid edge |
+| `A --> B` | dashed edge (convention: async) |
+| `A <-> B` | bidirectional |
+| `A => B` | emphasis (hot path): heavy solid stroke, drawn above normal edges |
+| `A <=> B` | bidirectional emphasis |
+
+### Layers & bands
+
+`layers auto` derives a color **layer** for every node from its kind, so a
+diagram gets tinted nodes and a legend with zero `layerstyle` config. It is
+opt-in — a diagram without it renders exactly as before.
+
+| Default layer | Kinds |
+|---|---|
+| `clients` | `person`, `actor`, `app` |
+| `services` | `service`, `gateway`, `function` |
+| `data` | `database`, `cache`, `storage` |
+| `messaging` | `queue` |
+| `external` | `external` |
+
+`node` and icon nodes get **no** default layer. An explicit `layer` assignment
+always wins over a default, and an explicit `layerstyle` may restyle a default
+layer by name. An icon node with an **explicit** layer renders its label inside
+a color **chip** (default layers never chip an icon node).
+
+The unified `layer` declaration takes an optional quoted display label, an
+optional `#primary #background` color pair, an optional `:` before the id list,
+and then the member ids:
+
+```
+layer serving "Reco serving": PreProc, Inference, PostFilter   # label, palette color
+layer data #15803D #DCFCE7: DB, Cache                          # explicit colors
+layer edge Web, GW                                             # legacy form (no label/colors)
+```
+
+A layer declared with **no** resolvable colors (not a `layers auto` default,
+not a theme layer, not an explicit `layerstyle`) is auto-colored from a built-in
+palette by first-seen declaration order, so a label-only layer still renders
+tinted nodes and a legend. A lone `#color` (only one of the pair) is dropped
+with a `DV0001` warning and the palette fills in.
+
+`arrange start` / `arrange next` / `arrange last` order items into spatial
+**stages** along the rank axis — every member of an earlier stage ranks before
+every member of the next, and a pure single-layer stage is drawn behind a faint
+full-width (TD) / full-height (LR) stripe labelled with the layer. Stage items
+may be layer names, node ids, or `zone:<ref>` references.
+
+| Hint | Meaning |
+|---|---|
+| `arrange start <items>` | begin a staged sequence with the first stage |
+| `arrange next <items>` | append the next stage |
+| `arrange last <items>` | append the final stage and close the sequence |
+| `arrange zone:<ref> start\|next\|last <items>` | a staged sequence scoped to one zone's direct children |
+| `arrange band A, B[, …]` | **deprecated** → auto-migrated to `start`/`next`/`last` (`DV4008`) |
+
+Stages are a hint: an item that names an empty/unknown layer or an
+unknown/ambiguous `zone:` ref drops with `DV4005` (the whole sequence drops if
+<2 stages survive); a representative claimed by two stages keeps the earlier
+stage (or the explicit `zone:` placement) and warns `DV4006`; a staged node
+with no layer still positions but warns `DV4007` (lint); a conflicting later
+directive loses with `DV4001`. Contiguity within a stage is not enforced.
 
 ### Arrange hints
 
 Same grammar and semantics as workflow. Endpoint ids are mapped up the zone
 tree to the representative that is a direct child of the enclosing zone; a
 constraint applies to the zone pass in which the representatives are siblings.
-Ids that never become siblings drop with a `DV4002` warning.
+Ids that never become siblings drop with a `DV4002` warning. See
+**Layers & bands** above for staged sequences (`arrange start`/`next`/`last`).
 
 ### Example
 
@@ -311,18 +381,23 @@ zone gcp-project "my-project"
 
 A dotted node kind `<pack>.<name>` is an **icon node** — it renders the icon
 (56×56) with the label beneath. Declare intent with `iconpack <pack>`. The
-engine ships two icon packs pre-registered:
+engine ships three icon packs pre-registered:
 
-- **`aws`** — official AWS Architecture Icons (61 services, generated from
-  the Q1 2025 Asset Package). See [`docs/icons-aws.md`](icons-aws.md).
-- **`tech`** — 21 technology logos generated from Simple Icons (CC0-1.0
-  collection). See [`docs/icons-tech.md`](icons-tech.md). Examples: `tech.postgres`,
+- **`aws`** — official AWS Architecture Icons (all 303 services, generated
+  from the pinned Q2 2026 Asset Package). Short aliases like `aws.s3`,
+  `aws.sqs`, `aws.eks`, `aws.alb` resolve to the verbose service refs. See
+  [`docs/icons-aws.md`](icons-aws.md).
+- **`tech`** — 193 technology logos generated from Devicon (full-color,
+  primary) with Simple Icons as the monochrome fallback. See
+  [`docs/icons-tech.md`](icons-tech.md). Examples: `tech.postgres`,
   `tech.kafka`, `tech.kubernetes` (alias `tech.k8s`), `tech.github-actions`
   (alias `tech.gha`).
-
 - **`gcp`** — official Google Cloud product icons (legacy per-service set,
   216 refs, one distinct icon per service). See [`docs/icons-gcp.md`](icons-gcp.md).
   Aliases: `gcp.gke`, `gcp.iam`, `gcp.vertex-ai`, `gcp.gcs`, …
+
+List every canonical ref with `davinci icons list [pack]` (aliases are
+documented in the per-pack manifests).
 
 Unknown icon names fall back to a generic node with an `«<pack>.<name>»` tag
 (`DV3001` warning); an unknown pack name gives `DV3002`.

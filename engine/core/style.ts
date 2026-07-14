@@ -57,6 +57,17 @@ export function filledArrowMarker(id: string, color: string = EDGE_STROKE.color,
   return `<marker id="${id}" markerWidth="7" markerHeight="7" viewBox="0 0 10 10" refX="${refX}" refY="5" orient="auto"><path d="${path}" fill="${color}"/></marker>`;
 }
 
+/**
+ * Emphasis arrowhead (Hotfix 14 W4, `=>`): the filled head scaled ×1.25
+ * (markerWidth/Height 8.75 vs 7) in the darker emphasis color, so a heavy hot
+ * path lands a proportionally heavier head.
+ */
+export function emphasisArrowMarker(id: string, color: string = EDGE_STROKE.color, reverse = false): string {
+  const path = reverse ? 'M10,0 L0,5 L10,10 z' : 'M0,0 L10,5 L0,10 z';
+  const refX = reverse ? 1.5 : 8.5;
+  return `<marker id="${id}" markerWidth="8.75" markerHeight="8.75" viewBox="0 0 10 10" refX="${refX}" refY="5" orient="auto"><path d="${path}" fill="${color}"/></marker>`;
+}
+
 /** Open "cross"/rejected marker (kept small to match the filled marker box). */
 export function crossArrowMarker(id: string, color: string = EDGE_STROKE.color): string {
   return `<marker id="${id}" markerWidth="10" markerHeight="10" refX="5" refY="5" orient="auto"><path d="M1,1 L9,9 M1,9 L9,1" stroke="${color}" stroke-width="1.5" fill="none"/></marker>`;

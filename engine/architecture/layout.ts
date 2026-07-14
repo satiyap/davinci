@@ -15,7 +15,6 @@ import type {
 } from '../types';
 import type { ArrangeConstraints, ArrangeOptions, ArrangeResult, ArrangeSeed } from '../graph/arrange';
 import { arrange } from '../graph/arrange';
-import { getTheme } from '../themes';
 import { maxLineWidth } from '../core/text';
 import {
   buildPath, round, labelHaloWidth,
@@ -24,6 +23,8 @@ import {
 } from '../graph/route';
 import { planEdges, PORT_PITCH, TRACK_PITCH } from '../graph/channel';
 import { getZonePreset } from './zone-presets';
+import { resolveLayer, hasExplicitLayer, mergedLayerStyles, DEFAULT_LAYER_ORDER } from './default-layers';
+import { resolveStages, type ResolvedScopeSequence } from './bands';
 // Runtime-only import (used inside layoutArchitecture, not at module eval): the
 // audit module imports geometry helpers back from here, forming a cycle that is
 // safe because neither side calls the other during module initialization.
@@ -34,32 +35,23 @@ const STEREO_FONT = 8.5;
 const LABEL_FONT = 11;
 const LINE_H = 1.3;
 
-/** Built-in fallback layer palette for architecture diagrams whose theme has
- *  no `layers` slot. Deterministic; arbitrary names get a generic slate style. */
-const FALLBACK_LAYERS: Record<string, LayerStyle> = {
-  edge: { primary: '#0284C7', background: '#E0F2FE', label: 'Edge' },
-  data: { primary: '#16A34A', background: '#DCFCE7', label: 'Data' },
-  app: { primary: '#6366F1', background: '#E0E7FF', label: 'App' },
-  service: { primary: '#6366F1', background: '#E0E7FF', label: 'Service' },
-  infra: { primary: '#64748B', background: '#F1F5F9', label: 'Infrastructure' },
-  external: { primary: '#94A3B8', background: '#F8FAFC', label: 'External' },
-};
-
 /**
- * Resolve a node's layer style (Hotfix 02): theme layers ⊕ built-in fallbacks
- * ⊕ the DSL's own `layerstyle` overrides. Shared by the renderer so a
- * layer-assigned node's stroke/fill/tag match its legend chip even on themes
- * (like default) that ship no layer palette. Returns undefined when the node
- * has no layer or the layer name is unknown.
+ * Resolve a node's layer style (Hotfix 02, extended Hotfix 14 W1): theme
+ * layers ⊕ built-in fallbacks ⊕ kind-derived default-layer styles ⊕ the DSL's
+ * own `layerstyle` overrides. The layer NAME comes from the single
+ * `resolveLayer` choke point (explicit `layer` → kind default when `layers
+ * auto` → undefined), so default layers get a style with zero config and an
+ * explicit `layerstyle` may restyle a default by name. Returns undefined when
+ * the node has no layer.
  */
 export function resolveLayerStyle(
-  model: { participantLayers?: Map<string, string>; layerStyles?: Record<string, LayerStyle>; themeName?: string },
+  model: ArchitectureModel,
   nodeId: string,
 ): LayerStyle | undefined {
-  const layerName = model.participantLayers?.get(nodeId);
+  const node = model.nodes.find((n) => n.id === nodeId);
+  const layerName = node ? resolveLayer(node, model) : model.participantLayers?.get(nodeId);
   if (!layerName) return undefined;
-  const merged = { ...FALLBACK_LAYERS, ...getThemeLayers(model.themeName), ...model.layerStyles };
-  return merged[layerName];
+  return mergedLayerStyles(model)[layerName];
 }
 
 
@@ -82,20 +74,32 @@ export interface ArchitectureLayout {
   zoneBoxes: Map<string, ArchZoneBox>;
   edgeRoutes: ArchEdgeRoute[];
   usedLayers: Map<string, LayerStyle>;
+  /** Hotfix 15 W2 — resolved staged sequences (per scope: ordered stages of
+   *  reps + members), carried so the audit can score the stage-separator rule
+   *  (I9) per scope and the renderer can paint stripes for pure single-layer
+   *  top-level stages. Empty when no staged arrange is active. */
+  stages?: ResolvedScopeSequence[];
+  /** Flow direction (Hotfix 14 W2): the rank axis is y for TD, x for LR.
+   *  Carried so the audit can score band separators and the renderer can
+   *  orient stripes. */
+  direction?: 'LR' | 'TD';
   metrics: ArrangeResult['metrics'];
   /** Metrics measured from the final routed polylines, after flattening. */
   routedScore: RoutedScore;
 }
 
 /** Measure an architecture node's box from its kind + label. */
-export function measureArchNode(node: ArchNode): { w: number; h: number } {
+export function measureArchNode(node: ArchNode, model?: ArchitectureModel): { w: number; h: number } {
   const text = node.name || node.id;
   const textW = maxLineWidth(text, NODE_FONT);
   const lines = text.split('\n').length;
   const textH = lines * NODE_FONT * LINE_H;
   if (node.icon) {
-    // 56×56 icon + label beneath
-    return { w: Math.max(56, textW + 16), h: 56 + textH + 8 };
+    // 56×56 icon + label beneath. W3: an explicitly-layered icon node paints
+    // its label inside a chip (2px vertical padding each side); reserve that
+    // 4px in the measured box so collision/audit see the true extent.
+    const chipPad = model && hasExplicitLayer(node, model) ? 4 : 0;
+    return { w: Math.max(56, textW + 16), h: 56 + textH + 8 + chipPad };
   }
   const hasStereo = ['service', 'app', 'cache', 'function', 'gateway'].includes(node.kind);
   const stereoH = hasStereo ? STEREO_FONT * LINE_H + 2 : 0;
@@ -178,7 +182,7 @@ function compareRoutedScoreNoArea(a: RoutedScore, b: RoutedScore): number {
  *  soft classes are the repairable aesthetics. Ordering: fewest hard, then
  *  fewest soft, then smallest soft magnitude (so an 11px stub loses to a
  *  34px stub even at equal counts). */
-const HARD_RULES = ['I1', 'I2', 'I3', 'I4a', 'I8'] as const;
+const HARD_RULES = ['I1', 'I2', 'I3', 'I4a', 'I8', 'I9'] as const;
 const SOFT_RULES = ['I4b', 'I4c', 'I5', 'I6', 'I7'] as const;
 function auditSelectionKey(layout: ArchitectureLayout): [number, number, number] {
   const a = auditArchitecture(layout);
@@ -294,6 +298,11 @@ export function layoutArchitectureCandidate(
   const { nodes, edges, zones, hints, direction, title } = model;
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const zoneMap = new Map(zones.map((z) => [z.id, z]));
+  // Hotfix 15 W2 — resolve staged sequences once per layout (idempotent;
+  // diagnostics were already emitted at parse time, so none are passed here).
+  const resolvedStages = resolveStages(model);
+  const stagesByScope = new Map<string | undefined, ResolvedScopeSequence>();
+  for (const s of resolvedStages) stagesByScope.set(s.scope, s);
 
   // B4 pass-attribution: when `trace` is set, every score-guarded pass reports
   // its before/after RoutedScore and whether it was accepted. Guarded so the
@@ -321,7 +330,7 @@ export function layoutArchitectureCandidate(
 
   // 1. Measure nodes.
   const nodeSizes = new Map<string, { w: number; h: number }>();
-  for (const n of nodes) nodeSizes.set(n.id, measureArchNode(n));
+  for (const n of nodes) nodeSizes.set(n.id, measureArchNode(n, model));
 
   // 2. Post-order zone layout. zoneSize holds each zone's content size (w/h).
   const zoneContent = new Map<string, { w: number; h: number }>();
@@ -394,6 +403,17 @@ export function layoutArchitectureCandidate(
     for (const g of hints.align) {
       const mapped = g.map((id) => repOf(id, container)).filter((id) => itemIds.includes(id));
       if (mapped.length >= 2) constraints.align.push(mapped);
+    }
+    // Hotfix 15 W2 — staged sequences apply per scope. Match this container to
+    // its resolved sequence (undefined = top level, else the zone id). The reps
+    // are already direct children of this container with winner de-duplication
+    // applied, so map into the ordered rep-lists arrange consumes as bands.
+    const scopeSeq = stagesByScope.get(container);
+    if (scopeSeq) {
+      const bands = scopeSeq.stages
+        .map((st) => st.reps.filter((id) => itemIds.includes(id)))
+        .filter((ids) => ids.length > 0);
+      if (bands.length >= 2) constraints.bands = bands;
     }
     const opts: Partial<ArrangeOptions> = {
       direction,
@@ -1984,15 +2004,34 @@ export function layoutArchitectureCandidate(
   for (const er of edgeRoutes) { for (const p of er.points) { p.x += shiftX; p.y += shiftY; } er.labelX += shiftX; er.labelY += shiftY; }
   const contentW = maxX - minX, contentH = maxY - minY;
 
-  // Layers for legend. Unknown layer names get a synthesized fallback style so
-  // architecture diagrams always render a legend when `layer` lines are present,
-  // even on themes without a layer palette (e.g. the default theme).
+  // Layers for legend (Hotfix 14 W1). Unknown layer names get a synthesized
+  // fallback style so architecture diagrams always render a legend when a
+  // layer is in use, even on themes without a palette (e.g. default). Ordering:
+  // explicit layers in declaration order first, then default (kind-derived)
+  // layers in the fixed taxonomy order. Entry style/label come through the
+  // same merge so an explicit `layerstyle` restyles/relabels a default.
   const usedLayers = new Map<string, LayerStyle>();
-  if (model.participantLayers?.size) {
-    const merged = { ...FALLBACK_LAYERS, ...getThemeLayers(model.themeName), ...model.layerStyles };
-    for (const layerName of model.participantLayers.values()) {
-      const ls = merged[layerName];
-      if (ls && !usedLayers.has(layerName)) usedLayers.set(layerName, ls);
+  {
+    const merged = mergedLayerStyles(model);
+    // Explicit layers, in the order participantLayers was populated (declaration).
+    if (model.participantLayers?.size) {
+      for (const layerName of model.participantLayers.values()) {
+        const ls = merged[layerName];
+        if (ls && !usedLayers.has(layerName)) usedLayers.set(layerName, ls);
+      }
+    }
+    // Default layers with ≥1 member, in taxonomy order (only when `layers auto`).
+    if (model.autoLayers) {
+      const present = new Set<string>();
+      for (const n of model.nodes) {
+        const ln = resolveLayer(n, model);
+        if (ln) present.add(ln);
+      }
+      for (const layerName of DEFAULT_LAYER_ORDER) {
+        if (!present.has(layerName) || usedLayers.has(layerName)) continue;
+        const ls = merged[layerName];
+        if (ls) usedLayers.set(layerName, ls);
+      }
     }
   }
 
@@ -2017,6 +2056,8 @@ export function layoutArchitectureCandidate(
     zoneBoxes,
     edgeRoutes,
     usedLayers,
+    stages: resolvedStages.length > 0 ? resolvedStages : undefined,
+    direction,
     metrics: rootResult.metrics,
   } as ArchitectureLayout;
   output.routedScore = scoreRoutedLayout(output);
@@ -2230,10 +2271,6 @@ export function scoreRoutedLayout(layout: ArchitectureLayout): RoutedScore {
   return { nodeHits, zoneHits, nodeMargin, overlaps, crossings, bends, zoneMargin, offCenter, length: Math.round(length), area: layout.width * layout.height };
 }
 
-function getThemeLayers(themeName?: string): Record<string, LayerStyle> {
-  return getTheme(themeName ?? 'default').layers ?? {};
-}
-
 // ─── Hotfix 04: shape-true port zones (P1) + corner keep-out (P2) ──────────
 
 /** Paint-time shape constants — must match the painters in svg.ts. */
@@ -2335,7 +2372,7 @@ function routeArchEdges(
   nodeRects: Map<string, ArchNodeRect>,
   zoneBoxes: Map<string, ArchZoneBox>,
   nodeMap: Map<string, ArchNode>,
-  direction: 'TB' | 'LR',
+  direction: 'TD' | 'LR',
   optimize: boolean,
 ): ArchEdgeRoute[] {
   const kindOf = (id: string): ArchNode['kind'] => nodeMap.get(id)?.kind ?? 'node';

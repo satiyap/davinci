@@ -26,6 +26,10 @@ export const ErrorCodes = {
   DV4002: 'DV4002', // Arrange: constraint references an unknown node id — dropped; warning
   DV4003: 'DV4003', // Arrange: `align` unsatisfiable without overlaps — best-effort; warning
   DV4004: 'DV4004', // Arrange: graph exceeds tidy-tier size caps — fell back to fast tier; warning
+  DV4005: 'DV4005', // Arrange: staged/band item names an unknown/empty layer or unknown/ambiguous zone: ref (item or sequence dropped); warning
+  DV4006: 'DV4006', // Arrange: representative claimed by two stages, or a member-derived claim conflicts with an explicit zone: placement (earlier/explicit wins); warning
+  DV4007: 'DV4007', // Arrange: a staged node id has no layer (spatial story but no color grouping); lint warning
+  DV4008: 'DV4008', // Arrange: deprecated syntax auto-migrated (`arrange band` → staged sequence); warning
 } as const;
 
 /** Build a Diagnostic. */

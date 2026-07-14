@@ -10,12 +10,13 @@ import type { ArchitectureModel, Theme, ArchNode, ArchNodeKind } from '../types'
 import { getTheme } from '../themes';
 import { renderLayerLegend } from '../core/legend';
 import { FONT_FAMILY, maxLineWidth } from '../core/text';
-import { NODE_NAME, EDGE_LABEL, STEREO_TAG, TITLE, ZONE_LABEL, zoneColors, filledArrowMarker, crossArrowMarker, openArrowMarker, applyThemeFont } from '../core/style';
+import { NODE_NAME, EDGE_LABEL, STEREO_TAG, TITLE, ZONE_LABEL, zoneColors, filledArrowMarker, crossArrowMarker, openArrowMarker, emphasisArrowMarker, applyThemeFont } from '../core/style';
 import { buildPath, round } from '../graph/route';
 import { sketchOpts, roughLineD, roughLinearPathD, roughRoundedRectD, roughEllipseD, roughArcD, roughCurveD, roughArrowheadD } from '../core/rough';
 import { layoutArchitecture, resolveLayerStyle, type ArchNodeRect } from './layout';
 import { getZonePreset } from './zone-presets';
 import { resolveIcon } from '../icons/registry';
+import { hasExplicitLayer, mergedLayerStyles } from './default-layers';
 
 const NODE_FONT = NODE_NAME.size;
 const LABEL_FONT = EDGE_LABEL.size;
@@ -281,9 +282,75 @@ export function renderArchitecture(model: ArchitectureModel, themeName = 'defaul
     defs += filledArrowMarker('arch-arrow-filled-rev', theme.archEdge ?? '#475569', true);
   }
   defs += crossArrowMarker('arch-arrow-cross', theme.archEdge ?? '#475569');
+  // W4 emphasis (`=>`): heavier head in the darker emphasis color. Only emitted
+  // when the diagram has an emphasis edge, so non-W4 diagrams stay byte-stable.
+  const emphasisColor = theme.archEdgeEmphasis ?? '#1E293B';
+  const hasEmphasis = model.edges.some((e) => e.emphasis);
+  if (hasEmphasis) {
+    defs += emphasisArrowMarker('arch-arrow-emphasis', emphasisColor);
+    defs += emphasisArrowMarker('arch-arrow-emphasis-rev', emphasisColor, true);
+  }
   defs += '</defs>';
 
   let body = '';
+
+  // Band stripes (Hotfix 14 W2) — painted FIRST, behind zones/edges/nodes.
+  // Each stripe's extent along the rank axis is the min/max of its stage's
+  // member node bboxes, expanded to the midpoint between adjacent stages; the
+  // first/last stage reach the diagram margin. Stripes span the full cross
+  // axis of the content box (inside the outer margin, ignoring the legend
+  // row). Fill: the stage layer background at 40% opacity, no stroke; label
+  // 10px in `primary` at 60% opacity, inset 6px (TB top-left / LR rotated
+  // −90° at the left edge). Hotfix 15 W2: stripes paint ONLY for the
+  // top-level scope's PURE single-layer stages — mixed or scoped stages carry
+  // spatial ordering but no color band.
+  const topSeq = layout.stages?.find((s) => s.scope === undefined);
+  if (topSeq && topSeq.stages.length >= 2) {
+    const MARGIN = 24;
+    const isLR = layout.direction === 'LR';
+    const merged = mergedLayerStyles(model);
+    const styleOf = (name: string): { background: string; primary: string; label: string } => {
+      const ls = merged[name];
+      return { background: ls?.background ?? '#F1F5F9', primary: ls?.primary ?? '#64748B', label: ls?.label ?? name };
+    };
+    // Cross-axis span (full content box inside the margin).
+    const crossLo = MARGIN;
+    const crossHi = (isLR ? layout.height : layout.width) - MARGIN;
+    // Rank-axis extents per stage from member node bboxes.
+    const rankLo = (isLR ? MARGIN : (layout.titleY !== undefined ? layout.titleY + 4 + MARGIN : MARGIN));
+    const rankHi = (isLR ? layout.width : layout.height) - MARGIN;
+    interface Ext { lo: number; hi: number; name?: string; single: boolean; }
+    const exts: (Ext | undefined)[] = topSeq.stages.map((st) => {
+      let lo = Infinity, hi = -Infinity;
+      for (const id of st.members) {
+        const r = layout.nodeRects.get(id);
+        if (!r) continue;
+        const a = isLR ? r.x : r.y, b = isLR ? r.x + r.w : r.y + r.h;
+        lo = Math.min(lo, a); hi = Math.max(hi, b);
+      }
+      return Number.isFinite(lo) ? { lo, hi, name: st.layerName, single: st.singleLayer } : undefined;
+    });
+    const present = exts.filter((e): e is Ext => !!e);
+    for (let k = 0; k < present.length; k++) {
+      const e = present[k]!;
+      if (!e.single || !e.name) continue; // only pure single-layer stages get a stripe
+      const prev = present[k - 1], next = present[k + 1];
+      const start = prev ? (prev.hi + e.lo) / 2 : rankLo;
+      const end = next ? (e.hi + next.lo) / 2 : rankHi;
+      const st = styleOf(e.name);
+      const x = isLR ? start : crossLo;
+      const y = isLR ? crossLo : start;
+      const w = isLR ? (end - start) : (crossHi - crossLo);
+      const h = isLR ? (crossHi - crossLo) : (end - start);
+      body += `<rect x="${round(x)}" y="${round(y)}" width="${round(w)}" height="${round(h)}" fill="${st.background}" fill-opacity="0.4"/>`;
+      if (isLR) {
+        const lx = round(x + 6 + 10), ly = round(y + 6);
+        body += `<text x="${lx}" y="${ly}" font-family="${FONT_FAMILY}" font-size="10" fill="${st.primary}" fill-opacity="0.6" text-anchor="end" transform="rotate(-90 ${lx} ${ly})">${esc(st.label)}</text>`;
+      } else {
+        body += `<text x="${round(x + 6)}" y="${round(y + 6 + 10)}" font-family="${FONT_FAMILY}" font-size="10" fill="${st.primary}" fill-opacity="0.6">${esc(st.label)}</text>`;
+      }
+    }
+  }
 
   // Zones: outermost → innermost backgrounds. Sort by nesting depth ascending.
   const depth = (id: string): number => {
@@ -344,13 +411,17 @@ export function renderArchitecture(model: ArchitectureModel, themeName = 'defaul
     }
   }
 
-  // Edges.
-  for (const er of layout.edgeRoutes) {
+  // Edges. Normal edges first, then emphasis edges (W4) so the hot path draws
+  // above them; both stay below the nodes painted afterwards.
+  const renderEdge = (er: typeof layout.edgeRoutes[number]) => {
     const e = er.edge;
-    const color = e.style?.backgroundColor ?? theme.archEdge ?? '#475569';
+    const emph = !!e.emphasis;
+    const color = e.style?.backgroundColor ?? (emph ? emphasisColor : (theme.archEdge ?? '#475569'));
+    const strokeW = emph ? 2.5 : 1.5;
     const dash = e.arrowType === 'dashed' ? ' stroke-dasharray="5 3"' : '';
-    const markerEndId = e.arrowHead === 'cross' ? 'arch-arrow-cross' : 'arch-arrow-filled';
-    const markerStart = e.bidirectional ? ` marker-start="url(#arch-arrow-filled-rev)"` : '';
+    const markerBase = emph ? 'arch-arrow-emphasis' : 'arch-arrow-filled';
+    const markerEndId = e.arrowHead === 'cross' ? 'arch-arrow-cross' : markerBase;
+    const markerStart = e.bidirectional ? ` marker-start="url(#${markerBase}-rev)"` : '';
     body += `<g data-edge="${esc(e.from)}->${esc(e.to)}" data-line="${e.lineNumber}">`;
     if (theme.sketch) {
       // Hand-drawn edge: rough polyline + rough arrowhead paths (no filled
@@ -358,7 +429,7 @@ export function renderArchitecture(model: ArchitectureModel, themeName = 'defaul
       const key = `${e.from}->${e.to}#${e.lineNumber}`;
       const eopts = { ...sketchOpts(key), disableMultiStroke: e.arrowType === 'dashed' };
       const pts = er.points;
-      const es = (extra = '') => `fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"${extra}`;
+      const es = (extra = '') => `fill="none" stroke="${color}" stroke-width="${strokeW}" stroke-linecap="round" stroke-linejoin="round"${extra}`;
       const crossMarker = e.arrowHead === 'cross' ? ' marker-end="url(#arch-arrow-cross)"' : '';
       body += `<path d="${roughLinearPathD(pts, false, eopts)}" ${es(dash)}${crossMarker}/>`;
       if (e.arrowHead !== 'cross' && pts.length >= 2) {
@@ -368,7 +439,7 @@ export function renderArchitecture(model: ArchitectureModel, themeName = 'defaul
       }
     } else {
       const d = buildPath(er.points);
-      body += `<path d="${d}" fill="none" stroke="${color}" stroke-width="1.5"${dash} marker-end="url(#${markerEndId})"${markerStart}/>`;
+      body += `<path d="${d}" fill="none" stroke="${color}" stroke-width="${strokeW}"${dash} marker-end="url(#${markerEndId})"${markerStart}/>`;
     }
     if (e.label) {
       // The label straddles the line (labelY = line y, baseline +4 centers the
@@ -380,7 +451,9 @@ export function renderArchitecture(model: ArchitectureModel, themeName = 'defaul
       body += `<text x="${round(er.labelX)}" y="${ly}" font-family="${FONT_FAMILY}" font-size="${LABEL_FONT}" font-weight="${EDGE_LABEL.weight}" fill="${EDGE_LABEL.fill}" text-anchor="middle">${esc(e.label)}</text>`;
     }
     body += '</g>';
-  }
+  };
+  for (const er of layout.edgeRoutes) if (!er.edge.emphasis) renderEdge(er);
+  for (const er of layout.edgeRoutes) if (er.edge.emphasis) renderEdge(er);
 
   // Zone headers over the edges (see the zone pass above).
   body += zoneHeaders;
@@ -403,7 +476,24 @@ export function renderArchitecture(model: ArchitectureModel, themeName = 'defaul
         body += `<text x="${round(r.x + r.w / 2)}" y="${round(r.y + 12)}" font-family="${FONT_FAMILY}" font-size="${STEREO_TAG.size}" font-weight="${STEREO_TAG.weight}" letter-spacing="${STEREO_TAG.letterSpacing}" fill="${STEREO_TAG.fill}" text-anchor="middle">${esc('«' + node.icon + '»').toUpperCase()}</text>`;
         body += `<text x="${round(r.x + r.w / 2)}" y="${round(r.y + r.h / 2 + 4)}" font-family="${FONT_FAMILY}" font-size="${NODE_FONT}" font-weight="${NODE_NAME.weight}" fill="${NODE_NAME.fill}" text-anchor="middle">${esc(node.name || node.id)}</text>`;
       }
-      body += `<text x="${round(r.x + r.w / 2)}" y="${round(r.y + 56 + 14)}" font-family="${FONT_FAMILY}" font-size="${NODE_FONT}" font-weight="${NODE_NAME.weight}" fill="${NODE_NAME.fill}" text-anchor="middle">${esc(node.name || node.id)}</text>`;
+      // Label beneath the icon. W3: an explicitly-layered icon node paints its
+      // label inside a chip (rounded rect, layer background, text in layer
+      // primary) so it groups visually with its box-node layer-mates; the
+      // chip's 4px vertical padding is already reserved in the measured box.
+      const labelText = node.name || node.id;
+      const chipLs = hasExplicitLayer(node, model) ? resolveLayerStyle(model, node.id) : undefined;
+      const labelBaseY = round(r.y + 56 + 14);
+      if (chipLs) {
+        const tw = maxLineWidth(labelText, NODE_FONT);
+        const cw = tw + 8; // 4px horizontal padding each side
+        const ch = NODE_FONT + 4; // 2px vertical padding each side
+        const cx = round(r.x + r.w / 2);
+        const cy = round(r.y + 56 + 14 - NODE_FONT + 1); // chip top so text baseline is unchanged
+        body += `<rect x="${round(cx - cw / 2)}" y="${cy}" width="${round(cw)}" height="${round(ch)}" rx="4" fill="${chipLs.background}"/>`;
+        body += `<text x="${cx}" y="${labelBaseY}" font-family="${FONT_FAMILY}" font-size="${NODE_FONT}" font-weight="${NODE_NAME.weight}" fill="${chipLs.primary}" text-anchor="middle">${esc(labelText)}</text>`;
+      } else {
+        body += `<text x="${round(r.x + r.w / 2)}" y="${labelBaseY}" font-family="${FONT_FAMILY}" font-size="${NODE_FONT}" font-weight="${NODE_NAME.weight}" fill="${NODE_NAME.fill}" text-anchor="middle">${esc(labelText)}</text>`;
+      }
     } else {
       const stroke = nodeStroke(node, theme, model);
       const fill = nodeFill(node, theme, model);

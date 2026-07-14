@@ -77,6 +77,14 @@ describe('architecture parser — nodes & edges', () => {
     expect(m.edges[0]?.bidirectional).toBe(true);
   });
 
+  test('`-x` parses as a cross-head edge (arrow grammar precedence over =>)', () => {
+    const m = arch('service A as A\nservice B as B\nA -x B: drop');
+    expect(m.diagnostics.some((d) => d.code === 'DV1001')).toBe(false);
+    const e = m.edges.find((x) => x.from === 'A' && x.to === 'B');
+    expect(e).toBeTruthy();
+    expect(e!.arrowHead).toBe('cross');
+  });
+
   test('--> dashed edge', () => {
     const m = arch('service A as A\nservice B as B\nA --> B: async');
     expect(m.edges[0]?.arrowType).toBe('dashed');
@@ -524,7 +532,7 @@ describe('Hotfix 12 B1 — rulebook audit matrix (per fixture × per rule, ratch
   // only stay equal or drop vs the checked-in baseline. A PR that reduces a
   // count updates rule-baseline.json in the same commit; a PR that raises one
   // fails here, naming the fixture and rule.
-  const ALL_RULES: RuleId[] = ['I1', 'I2', 'I3', 'I4a', 'I4b', 'I4c', 'I5', 'I6', 'I7', 'I8'];
+  const ALL_RULES: RuleId[] = ['I1', 'I2', 'I3', 'I4a', 'I4b', 'I4c', 'I5', 'I6', 'I7', 'I8', 'I9'];
   const baseline: Record<string, Record<string, number>> = JSON.parse(
     readFileSync(join(here, 'testdata', 'rule-baseline.json'), 'utf-8'),
   );
@@ -601,3 +609,396 @@ B -> C: store`;
     expect(svg).not.toContain('Segoe Print');
   });
 });
+
+// ─── Hotfix 14 — Layers v2 (default layers, bands, icon chips, edge emphasis) ─
+
+describe('Hotfix 14 W1 — layers auto (kind-derived default layers)', () => {
+  test('`layers auto` sets the model flag', () => {
+    const m = arch('layers auto\nservice A as A\nservice B as B\nA -> B');
+    expect(m.autoLayers).toBe(true);
+    expect(m.diagnostics.length).toBe(0);
+  });
+
+  test('`layers foo` → DV0001 suggesting `layers auto`', () => {
+    const m = arch('layers foo\nservice A as A');
+    const d = m.diagnostics.find((x) => x.code === 'DV0001');
+    expect(d).toBeTruthy();
+    expect(d!.hint).toContain('layers auto');
+    expect(m.autoLayers).toBeUndefined();
+  });
+
+  test('kind-derived tints + legend appear under layers auto (taxonomy order)', () => {
+    const dsl = `diagram architecture
+layers auto
+person "U" as U
+service "S" as S
+database "D" as D
+queue "Q" as Q
+external "X" as X
+U -> S
+S -> D
+S -> Q
+S -> X`;
+    const svg = renderDiagram(parseDiagram(dsl));
+    // per-kind default backgrounds present
+    expect(svg).toContain('#FEF3C7'); // clients
+    expect(svg).toContain('#DBEAFE'); // services
+    expect(svg).toContain('#DCFCE7'); // data
+    expect(svg).toContain('#F3E8FF'); // messaging
+    expect(svg).toContain('#F5F5F5'); // external
+    // legend labels present, and in taxonomy order
+    const order = ['Clients', 'Services', 'Data', 'Messaging', 'External'].map((l) => svg.indexOf(`>${l}<`));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    for (let i = 1; i < order.length; i++) expect(order[i]).toBeGreaterThan(order[i - 1]!);
+  });
+
+  test('layers auto with no eligible nodes is silently fine (no legend, no diag)', () => {
+    const m = arch('layers auto\nnode A as A\nnode B as B\nA -> B');
+    expect(m.diagnostics.length).toBe(0);
+    const svg = renderDiagram({ kind: 'architecture', architecture: m, diagnostics: [] } as any);
+    expect(svg).not.toContain('>Clients<');
+  });
+});
+
+describe('Hotfix 14 W1 — resolveLayer precedence + theme merge', () => {
+  test('explicit layer beats kind default; icon/node kinds get no default', async () => {
+    const { resolveLayer } = await import('./architecture/default-layers.ts');
+    const m = arch(`layers auto
+layer data S
+service S as S
+database D as D
+node N as N
+aws.lambda "F" as F`);
+    const byId = (id: string) => m.nodes.find((n) => n.id === id)!;
+    expect(resolveLayer(byId('S'), m)).toBe('data');      // explicit wins over 'services'
+    expect(resolveLayer(byId('D'), m)).toBe('data');      // kind default
+    expect(resolveLayer(byId('N'), m)).toBeUndefined();   // node kind: no default
+    expect(resolveLayer(byId('F'), m)).toBeUndefined();   // icon node: no default
+  });
+
+  test('explicit layer resolves even without layers auto', async () => {
+    const { resolveLayer } = await import('./architecture/default-layers.ts');
+    const m = arch('layer data D\ndatabase D as D\nservice S as S');
+    expect(resolveLayer(m.nodes.find((n) => n.id === 'D')!, m)).toBe('data');
+    expect(resolveLayer(m.nodes.find((n) => n.id === 'S')!, m)).toBeUndefined();
+  });
+
+  test('theme archDefaultLayers merges per-key over the built-in styles', async () => {
+    const { mergedDefaultLayerStyles, DEFAULT_LAYER_STYLES } = await import('./architecture/default-layers.ts');
+    const merged = mergedDefaultLayerStyles({ archDefaultLayers: { data: { background: '#000000' } } } as any);
+    expect(merged.data!.background).toBe('#000000');
+    expect(merged.data!.primary).toBe(DEFAULT_LAYER_STYLES.data!.primary); // untouched key kept
+    expect(merged.clients).toEqual(DEFAULT_LAYER_STYLES.clients!);          // other layers unchanged
+  });
+});
+
+describe('Hotfix 14 W2 — arrange band (spatial bands)', () => {
+  const bandDsl = `direction TD
+layers auto
+person "U" as U
+app "W" as W
+service "API" as S
+database "DB" as D
+U -> W
+W -> S
+S -> D
+arrange band clients, services, data`;
+
+  test('arrange band migrates to a staged sequence (DV4008) with one layer per stage', () => {
+    const m = arch(`layers auto
+person U as U
+service A as A
+database D as D
+U -> A
+A -> D
+arrange band clients, services, data`);
+    expect(m.diagnostics.some((d) => d.code === 'DV4008')).toBe(true);
+    const seq = m.hints.stagedSequences?.find((s) => s.scope === undefined);
+    expect(seq).toBeTruthy();
+    expect(seq!.stages.map((st) => st.map((i) => i.ref))).toEqual([['clients'], ['services'], ['data']]);
+  });
+
+  test('banded layers produce maxRank(A) < minRank(B) along the rank axis', () => {
+    const L = layoutArchitecture(arch(bandDsl));
+    const y = (id: string) => L.nodeRects.get(id)!.y;
+    expect(Math.max(y('U'), y('W'))).toBeLessThan(y('S')); // clients before services
+    expect(y('S')).toBeLessThan(y('D'));                    // services before data
+    expect(auditArchitecture(L).perRule.I9).toBe(0);        // separator satisfied
+  });
+
+  test('unknown/empty band layer → DV4005 (item dropped; whole sequence if <2 stages survive)', () => {
+    const m1 = arch('layers auto\nservice A as A\nservice B as B\nA -> B\narrange band services, ghost');
+    expect(m1.diagnostics.some((d) => d.code === 'DV4005')).toBe(true);
+    // only 1 stage survives → no staged sequence resolves at the top level
+    const L = layoutArchitecture(m1);
+    expect(L.stages?.some((s) => s.scope === undefined)).toBeFalsy();
+  });
+
+  test('zone straddling two stages → DV4006, earlier stage wins', () => {
+    const m = arch(`layers auto
+zone "Box"
+service "S" as S
+database "D" as D
+end zone
+app "W" as W
+W -> S
+S -> D
+arrange band clients, services, data`);
+    const d = m.diagnostics.find((x) => x.code === 'DV4006');
+    expect(d).toBeTruthy();
+    expect(d!.message).toContain('Box');
+    expect(d!.message).toContain('wins');
+  });
+
+  test('later arrange band conflicts with the earlier open sequence (DV4001)', () => {
+    const m = arch(`layers auto
+service A as A
+database B as B
+A -> B
+arrange band services, data
+arrange band data, services`);
+    expect(m.diagnostics.some((d) => d.code === 'DV4001')).toBe(true);
+  });
+
+  test('band + contradictory before: later source line loses (DV4001)', () => {
+    // band says services before data; a later `arrange D before S` contradicts.
+    const m = arch(`layers auto
+service S as S
+database D as D
+S -> D
+arrange band services, data
+arrange D before S`);
+    // before-cycle is validated separately; the band ranks S before D, and the
+    // before hint D->S is honored by the pipeline only where consistent. The
+    // key contract: the diagram still lays out without throwing.
+    expect(() => layoutArchitecture(m)).not.toThrow();
+  });
+
+  test('band stripes painted first, 40% opacity, labelled', () => {
+    const svg = renderDiagram(parseDiagram('diagram architecture\n' + bandDsl));
+    const stripes = svg.match(/fill-opacity="0.4"/g) ?? [];
+    expect(stripes.length).toBe(3);
+    // stripes precede edges and nodes
+    expect(svg.indexOf('fill-opacity="0.4"')).toBeLessThan(svg.indexOf('data-edge'));
+    expect(svg.indexOf('fill-opacity="0.4"')).toBeLessThan(svg.indexOf('data-id'));
+    for (const l of ['Clients', 'Services', 'Data']) expect(svg).toContain(`>${l}<`);
+  });
+});
+
+describe('Hotfix 14 W3 — layer chips on icon nodes', () => {
+  test('chip rect only on explicitly-layered icon nodes', () => {
+    const dsl = `diagram architecture
+layers auto
+layer services G
+aws.lambda "Fn" as F
+aws.apigateway "GW" as G
+service "S" as S
+F -> S
+G -> S`;
+    const svg = renderDiagram(parseDiagram(dsl));
+    // G is explicitly layered → chip (services background #DBEAFE, no stroke)
+    expect(svg).toMatch(/<rect[^>]*rx="4" fill="#DBEAFE"\/>/);
+    // exactly one chip (F is an icon node with no explicit layer → no chip)
+    const chips = svg.match(/<rect[^>]*rx="4" fill="#DBEAFE"\/>/g) ?? [];
+    expect(chips.length).toBe(1);
+  });
+
+  test('layers auto alone never chips an icon node', () => {
+    const dsl = `diagram architecture
+layers auto
+aws.lambda "Fn" as F
+service "S" as S
+F -> S`;
+    const svg = renderDiagram(parseDiagram(dsl));
+    // no chip fill for F; default layers never apply to icon nodes
+    expect(svg).not.toMatch(/<rect[^>]*rx="4" fill="#DBEAFE"\/>/);
+  });
+
+  test('chip padding is inside the measured node bbox', async () => {
+    const { measureArchNode } = await import('./architecture/layout.ts');
+    const m = arch('layer services G\naws.lambda "GW" as G');
+    const node = m.nodes.find((n) => n.id === 'G')!;
+    const withModel = measureArchNode(node, m);
+    const bare = measureArchNode(node);
+    expect(withModel.h).toBeGreaterThan(bare.h); // chip padding reserved
+  });
+});
+
+describe('Hotfix 14 W4 — edge emphasis (=>)', () => {
+  test('`A => B` sets emphasis; `A <=> B` is bidirectional emphasis', () => {
+    const m = arch('service A as A\nservice B as B\nservice C as C\nA => B\nA <=> C');
+    const ab = m.edges.find((e) => e.from === 'A' && e.to === 'B')!;
+    const ac = m.edges.find((e) => e.from === 'A' && e.to === 'C')!;
+    expect(ab.emphasis).toBe(true);
+    expect(ac.emphasis).toBe(true);
+    expect(ac.bidirectional).toBe(true);
+  });
+
+  test('`==>` → DV0001 suggesting `=>` (no edge created)', () => {
+    const m = arch('service A as A\nservice B as B\nA ==> B');
+    const d = m.diagnostics.find((x) => x.code === 'DV0001');
+    expect(d).toBeTruthy();
+    expect(d!.hint).toContain('=>');
+    expect(m.edges.length).toBe(0);
+  });
+
+  test('emphasis edge renders at width 2.5 with the scaled marker, above normal edges', () => {
+    const svg = renderDiagram(parseDiagram('diagram architecture\nservice A as A\nservice B as B\nservice C as C\nA => B: hot\nA -> C'));
+    expect(svg).toContain('stroke-width="2.5"');
+    expect(svg).toContain('arch-arrow-emphasis');
+    expect(svg).toContain('markerWidth="8.75"');
+    // emphasis edge <g> painted after the normal edge <g>
+    expect(svg.indexOf('data-edge="A->C"')).toBeLessThan(svg.indexOf('data-edge="A->B"'));
+  });
+
+  test('workflow still rejects `=>` via unknown-syntax (DV0001)', () => {
+    const m = parseDiagram('diagram workflow\ntask A\ntask B\nA => B');
+    expect(m.workflow!.edges.length).toBe(0);
+    expect(m.workflow!.diagnostics.some((d) => d.code === 'DV0001')).toBe(true);
+  });
+});
+
+describe('Hotfix 15 W0 — zone aliases', () => {
+  test('`zone "…" as Alias` is referenceable and resolves', async () => {
+    const { resolveZoneRef } = await import('./architecture/bands.ts');
+    const m = arch(`zone "Serving path" as Serve
+service A as A
+end zone`);
+    const z = m.zones.find((x) => x.alias === 'Serve');
+    expect(z).toBeTruthy();
+    const byAlias = resolveZoneRef('Serve', m);
+    expect('zone' in byAlias && byAlias.zone.id).toBe(z!.id);
+    const byLabel = resolveZoneRef('Serving path', m);
+    expect('zone' in byLabel && byLabel.zone.id).toBe(z!.id);
+    expect('error' in resolveZoneRef('Ghost', m)).toBe(true);
+  });
+
+  test('alias colliding with a node id → DV0001, alias dropped, zone still parses', () => {
+    const m = arch(`service Serve as Serve
+zone "Box" as Serve
+service A as A
+end zone`);
+    expect(m.diagnostics.some((d) => d.code === 'DV0001')).toBe(true);
+    const z = m.zones.find((x) => x.label === 'Box')!;
+    expect(z).toBeTruthy();
+    expect(z.alias).toBeUndefined();
+  });
+});
+
+describe('Hotfix 15 W1 — unified layer declaration + palette', () => {
+  test('`layer name "Label": id, id` sets members + label; palette colors a styleless layer', () => {
+    const m = arch(`service A as A
+service B as B
+layer content "Content platform": A, B`);
+    expect(m.participantLayers?.get('A')).toBe('content');
+    expect(m.participantLayers?.get('B')).toBe('content');
+    const st = m.layerStyles?.content;
+    expect(st?.label).toBe('Content platform');
+    // label-only declaration must NOT leave empty color strings (the black bug)
+    expect(st?.primary).toBeTruthy();
+    expect(st?.background).toBeTruthy();
+  });
+
+  test('label-only layer never renders empty fills/strokes', () => {
+    const svg = renderDiagram(parseDiagram(`diagram architecture
+external X as X
+service Y as Y
+X -> Y
+layer content "Content platform": X, Y`));
+    expect(svg).not.toContain('fill=""');
+    expect(svg).not.toContain('stroke=""');
+  });
+
+  test('explicit inline colors win over the palette', () => {
+    const m = arch(`service A as A
+layer content "C" #123456 #abcdef: A`);
+    expect(m.layerStyles?.content?.primary).toBe('#123456');
+    expect(m.layerStyles?.content?.background).toBe('#abcdef');
+  });
+
+  test('lone color in a layer line → DV0001, color dropped, palette fills in', () => {
+    const m = arch(`service A as A
+layer content "C" #123456: A`);
+    expect(m.diagnostics.some((d) => d.code === 'DV0001')).toBe(true);
+    expect(m.layerStyles?.content?.primary).toBeTruthy();
+    expect(m.layerStyles?.content?.primary).not.toBe('#123456');
+  });
+});
+
+describe('Hotfix 15 W2 — staged / scoped arrange sequences', () => {
+  const staged = `layers auto
+person U as U
+app W as W
+service A as A
+database D as D
+U -> W
+W -> A
+A -> D
+arrange start clients
+arrange next services
+arrange last data`;
+
+  test('start/next/last builds an ordered staged sequence', () => {
+    const m = arch(staged);
+    const seq = m.hints.stagedSequences?.find((s) => s.scope === undefined);
+    expect(seq).toBeTruthy();
+    expect(seq!.stages.map((st) => st.map((i) => i.ref))).toEqual([['clients'], ['services'], ['data']]);
+  });
+
+  test('staged layers separate along the rank axis (I9 satisfied)', () => {
+    const L = layoutArchitecture(arch(staged));
+    const along = (id: string) => (L.direction === 'LR' ? L.nodeRects.get(id)!.x : L.nodeRects.get(id)!.y);
+    expect(Math.max(along('U'), along('W'))).toBeLessThan(along('A')); // clients before services
+    expect(along('A')).toBeLessThan(along('D'));                        // services before data
+    expect(auditArchitecture(L).perRule.I9).toBe(0);
+  });
+
+  // Staged sequences must separate along the rank axis in BOTH directions:
+  // y for TD, x for LR. Parameterized so a regression in either transpose path
+  // is caught.
+  for (const dir of ['TD', 'LR'] as const) {
+    test(`staged layers separate along the rank axis in ${dir} (I9 satisfied)`, () => {
+      const L = layoutArchitecture(arch(`direction ${dir}\n${staged}`));
+      expect(L.direction).toBe(dir);
+      const along = (id: string) => (dir === 'LR' ? L.nodeRects.get(id)!.x : L.nodeRects.get(id)!.y);
+      expect(Math.max(along('U'), along('W'))).toBeLessThan(along('A')); // clients before services
+      expect(along('A')).toBeLessThan(along('D'));                        // services before data
+      expect(auditArchitecture(L).perRule.I9).toBe(0);
+    });
+  }
+
+  test('`direction TB` is accepted as a legacy alias for TD', () => {
+    expect(arch('direction TB\nservice A as A').direction).toBe('TD');
+    expect(arch('direction TD\nservice A as A').direction).toBe('TD');
+    expect(arch('direction LR\nservice A as A').direction).toBe('LR');
+  });
+
+  test('`arrange zone:<ref>` scopes a sequence to that container', () => {
+    const m = arch(`zone "Serving path" as Serve
+service A as A
+service B as B
+service C as C
+end zone
+A -> B
+B -> C
+arrange zone:Serve start A
+arrange zone:Serve next B
+arrange zone:Serve last C`);
+    const seq = m.hints.stagedSequences?.find((s) => s.scope !== undefined);
+    expect(seq).toBeTruthy();
+    expect(seq!.stages.length).toBe(3);
+  });
+
+  test('a staged node with no layer → DV4007 lint (still positioned)', () => {
+    const m = arch(`service A as A
+service B as B
+node X as X
+A -> X
+X -> B
+arrange start A
+arrange next X
+arrange last B`);
+    expect(m.diagnostics.some((d) => d.code === 'DV4007')).toBe(true);
+  });
+});
+

@@ -36,6 +36,10 @@ export interface ArrangeConstraints {
   before: [string, string][];
   order: string[][];
   align: string[][];
+  /** Spatial bands (Hotfix 14 W2): ordered groups of item ids. For consecutive
+   *  bands (A, B) the ranks are separated so `maxRank(A) < minRank(B)` — a
+   *  first-class rank separator per boundary, not expanded before-pairs. */
+  bands?: string[][];
 }
 export interface ArrangeOptions {
   direction: 'TD' | 'LR';
@@ -269,6 +273,26 @@ function arrangeCore(
     for (const id of minPins) rank.set(id, 0);
     const maxPole = realMaxRank + shift + 1;
     for (const id of maxPins) rank.set(id, maxPole);
+  }
+
+  // Hotfix 14 W2 — band separators. For each consecutive band pair (A, B),
+  // enforce maxRank(A) < minRank(B): bump every B member ranked ≤ maxRank(A)
+  // up to maxRank(A)+1. Processed left-to-right so a three-band chain
+  // cascades (the bumped B raises the bar for C). This is a first-class rank
+  // separator per boundary (one pass per boundary), not O(n²) expanded
+  // before-pairs; barycenter ordering below then runs on the separated ranks.
+  // No-op when there are no bands, so byte-stability holds.
+  if (constraints.bands && constraints.bands.length >= 2) {
+    for (let b = 0; b < constraints.bands.length - 1; b++) {
+      const aRanks = constraints.bands[b]!
+        .map((id) => rank.get(id)).filter((r): r is number => r !== undefined);
+      if (aRanks.length === 0) continue;
+      const maxA = Math.max(...aRanks);
+      for (const id of constraints.bands[b + 1]!) {
+        const r = rank.get(id);
+        if (r !== undefined && r <= maxA) rank.set(id, maxA + 1);
+      }
+    }
   }
 
   // Build ranks → ordered id lists (declaration order initially).

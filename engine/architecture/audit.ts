@@ -22,7 +22,7 @@ import {
 } from './layout';
 
 /** The invariant a violation belongs to. */
-export type RuleId = 'I1' | 'I2' | 'I3' | 'I4a' | 'I4b' | 'I4c' | 'I5' | 'I6' | 'I7' | 'I8';
+export type RuleId = 'I1' | 'I2' | 'I3' | 'I4a' | 'I4b' | 'I4c' | 'I5' | 'I6' | 'I7' | 'I8' | 'I9';
 
 export interface RuleViolation {
   rule: RuleId;
@@ -47,7 +47,7 @@ export interface RuleAudit {
   objectives: RoutedScore;
 }
 
-const ALL_RULES: RuleId[] = ['I1', 'I2', 'I3', 'I4a', 'I4b', 'I4c', 'I5', 'I6', 'I7', 'I8'];
+const ALL_RULES: RuleId[] = ['I1', 'I2', 'I3', 'I4a', 'I4b', 'I4c', 'I5', 'I6', 'I7', 'I8', 'I9'];
 
 /** Parallel same-axis clearance floor (mirror of channel.ts TRACK_CLEAR). */
 const TRACK_CLEAR = 12;
@@ -282,6 +282,41 @@ export function auditArchitecture(layout: ArchitectureLayout): RuleAudit {
 
   // ─── I2 — zone fit (box == direct-member bbox + fixed padding, ±2px) ─────
   auditZoneFit(layout, push);
+
+  // ─── I9 — stage separators (Hotfix 15 W2, generalizing Hotfix-14 bands) ──
+  // For consecutive stages (A, B) in each scope sequence, every member of A
+  // must rank before every member of B along the rank axis (y for TD, x for
+  // LR). One violation unit per boundary per scope, so the spacing race /
+  // repair loop score them as first-class constraints, not O(n²) pairs.
+  if (layout.stages && layout.stages.length > 0) {
+    const alongAxis = layout.direction === 'LR'
+      ? (r: ArchNodeRect) => [r.x, r.x + r.w] as const
+      : (r: ArchNodeRect) => [r.y, r.y + r.h] as const;
+    const stageExtent = (ids: string[]): { lo: number; hi: number } | undefined => {
+      let lo = Infinity, hi = -Infinity;
+      for (const id of ids) {
+        const r = layout.nodeRects.get(id);
+        if (!r) continue;
+        const [a, b] = alongAxis(r);
+        lo = Math.min(lo, a); hi = Math.max(hi, b);
+      }
+      return Number.isFinite(lo) ? { lo, hi } : undefined;
+    };
+    for (const seq of layout.stages) {
+      const extents = seq.stages.map((s) => stageExtent(s.members));
+      for (let i = 0; i < extents.length - 1; i++) {
+        const a = extents[i], b = extents[i + 1];
+        if (!a || !b) continue;
+        // Boundary met when stage A ends before stage B starts; a small overlap
+        // tolerance mirrors the ±2px zone-fit slack.
+        if (a.hi > b.lo + 0.5) {
+          const where = seq.scope ? `zone ${seq.scope} ` : '';
+          push('I9', `${where}stage ${i} extends past stage ${i + 1} (${a.hi.toFixed(0)} > ${b.lo.toFixed(0)})`,
+            { magnitude: a.hi - b.lo });
+        }
+      }
+    }
+  }
 
   // ─── I3 — box overlaps (siblings/foreign boxes must not intersect) ───────
   // Node-node interior overlaps read as a hard defect; already covered by the

@@ -69,7 +69,7 @@ const sequenceDiagramLanguage = StreamLanguage.define({
     if (stream.match(/^\.\.\.$/)) return 'atom';
 
     // Box/group/frame keywords
-    if (stream.match(/^(box|rect|group|participantgroup|frame|ref|bottomparticipants|participantspacing|participantstyle|messagestyle|lifelinestyle|activecolor|layer|layerstyle|theme)\b/i)) return 'keyword';
+    if (stream.match(/^(box|rect|group|participantgroup|frame|ref|bottomparticipants|participantspacing|participantstyle|messagestyle|lifelinestyle|activecolor|layers|layer|layerstyle|theme)\b/i)) return 'keyword';
 
     // End box/group/frame
     if (stream.match(/^end\s+(box|group|participantgroup|frame|note)\b/i)) return 'controlKeyword';
@@ -203,7 +203,7 @@ const keywords = [
   // ——— Workflow diagram keywords ———
   { label: 'diagram sequence', type: 'keyword', info: 'Sequence diagram (default)', apply: 'diagram sequence\n' },
   { label: 'diagram workflow', type: 'keyword', info: 'Workflow/flowchart diagram', apply: 'diagram workflow\n' },
-  { label: 'direction TB', type: 'keyword', info: 'Workflow rank axis: top→bottom', apply: 'direction TB' },
+  { label: 'direction TD', type: 'keyword', info: 'Workflow rank axis: top→down', apply: 'direction TD' },
   { label: 'direction LR', type: 'keyword', info: 'Workflow rank axis: left→right', apply: 'direction LR' },
   { label: 'start', type: 'keyword', info: 'Workflow start node (pill)', apply: 'start ' },
   { label: 'stop', type: 'keyword', info: 'Workflow stop node (pill)', apply: 'stop ' },
@@ -220,9 +220,11 @@ const keywords = [
   { label: 'arrange rank same', type: 'keyword', info: 'Force nodes onto one rank', apply: 'arrange rank same A, B' },
   { label: 'arrange before', type: 'keyword', info: 'rank(A) < rank(B)', apply: 'arrange A before B' },
   { label: 'arrange order', type: 'keyword', info: 'Fixed relative order within a rank', apply: 'arrange order A, B, C' },
-  { label: 'arrange align', type: 'keyword', info: 'Same column (TB) / row (LR)', apply: 'arrange align A, B' },
+  { label: 'arrange align', type: 'keyword', info: 'Same column (TD) / row (LR)', apply: 'arrange align A, B' },
+  { label: 'arrange band', type: 'keyword', info: 'Order layers into rank-axis bands (architecture)', apply: 'arrange band clients, services, data' },
   // ——— Architecture diagram keywords ———
   { label: 'diagram architecture', type: 'keyword', info: 'Architecture diagram (zones + nodes)', apply: 'diagram architecture\n' },
+  { label: 'layers auto', type: 'keyword', info: 'Kind-derived default layers + legend (architecture)', apply: 'layers auto' },
   { label: 'zone', type: 'keyword', info: 'A nestable container zone', apply: 'zone "Label"\n' },
   { label: 'end zone', type: 'keyword', info: 'End a zone', apply: 'end zone' },
   { label: 'person', type: 'keyword', info: 'A person (head + shoulders)', apply: 'person ' },
@@ -342,7 +344,7 @@ const snippets = [
     info: 'Workflow diagram template',
     apply: `diagram workflow
 title: Workflow Title
-direction TB
+direction TD
 
 start Begin
 task "Do work" as Work

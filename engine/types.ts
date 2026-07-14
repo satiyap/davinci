@@ -293,6 +293,9 @@ export interface WfEdge {
   label?: string;
   arrowType: 'solid' | 'dashed';
   arrowHead: 'filled' | 'cross';
+  /** Emphasis edge (Hotfix 14 W4, `=>`): heavy stroke, drawn above normal
+   *  edges. Architecture only; workflow/sequence never set it. */
+  emphasis?: boolean;
   style?: ElementStyle;
   lineNumber: number;
   isBack?: boolean; // set by layout, not parser
@@ -327,6 +330,21 @@ export interface WfArrangeHints {
   /** Arrange tier. `arrange quality` was removed (always tidy); this stays for
    *  the internal >80-node fast safety cap and is never set by a directive. */
   quality?: 'fast' | 'tidy';
+  /** Spatial bands (Hotfix 14 W2, `arrange band A, B, …`): ordered layer
+   *  names forming rank-axis bands. Later `arrange band` lines replace the
+   *  earlier one entirely. Workflow/sequence parsers never set it.
+   *  Hotfix 15: written ONLY by the deprecated `arrange band` alias path;
+   *  no new writer. `stagedSequences` is the general form. */
+  bandOrder?: string[];
+  /** Staged/scoped arrange sequences (Hotfix 15 W2). Each entry is one
+   *  sequence in a scope (`scope` = resolved `ArchZone.id`, or undefined for
+   *  the top level); `stages` are the ordered stages, each a list of typed
+   *  items (node id | layer name | zone ref). Architecture-only; workflow and
+   *  sequence parsers never set it. */
+  stagedSequences?: {
+    scope?: string;
+    stages: { kind: 'node' | 'layer' | 'zone'; ref: string }[][];
+  }[];
 }
 
 /**
@@ -362,6 +380,7 @@ export interface ArchZone {
   id: string;            // synthesized: z0, z1… in declaration order (stable)
   kind?: string;         // Phase 3: 'vpc' | 'region' | …
   label: string;
+  alias?: string;        // Hotfix 15 W0: `zone "…" as Alias` — referenceable via `zone:Alias`
   fill?: string;
   parentId?: string;
   children: string[];   // zone ids
@@ -394,6 +413,9 @@ export interface ArchitectureModel {
   edges: ArchEdge[];
   participantLayers?: Map<string, string> | undefined;
   layerStyles?: Record<string, LayerStyle> | undefined;
+  /** Kind-derived default layers (Hotfix 14 W1, `layers auto`). When set,
+   *  un-layered non-icon nodes take a default layer from their kind. */
+  autoLayers?: boolean;
   hints: WfArrangeHints;   // shared arrange-hint shape (§3.1)
   iconpacks: string[];   // Phase 3
   diagnostics: Diagnostic[];
@@ -495,6 +517,9 @@ export interface Theme {
   fragmentText: string;
   titleText: string;
   layers?: Record<string, LayerStyle>;
+  /** Kind-derived default layer styles (Hotfix 14 W1). Merged per-key over
+   *  the built-in `DEFAULT_LAYER_STYLES`; dark themes override backgrounds. */
+  archDefaultLayers?: Record<string, LayerStyle>;
   // ——— Workflow theme slots (Phase 1; all optional, with built-in defaults) ———
   wfStartFill?: string;
   wfStartStroke?: string;
@@ -520,6 +545,8 @@ export interface Theme {
   archNodeStroke?: string;
   archEdge?: string;
   archEdgeLabel?: string;
+  /** Emphasis-edge stroke (Hotfix 14 W4, `=>`); fallback `#1E293B`. */
+  archEdgeEmphasis?: string;
   // ——— Sketch mode (the `casual` theme) ———
   /** Hand-drawn look: shapes and edges get a deterministic wobble filter
    *  (SVG feTurbulence/feDisplacementMap); node strokes collapse to the

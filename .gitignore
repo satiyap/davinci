@@ -63,6 +63,7 @@ coverage/
 # AI-worker planning docs (local-only work orders, not shipped docs)
 docs/*implementation*.md
 docs/hotfix-*-spec.md
+docs/*-concept.md
 
 # Vendor icon asset packages used by the tools/icons/ pipeline. The generated
 # engine/icons/packs/*.ts files ARE committed (data); the source zips are not.

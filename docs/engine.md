@@ -52,6 +52,7 @@ Hotfix 11, made permanent.
 | I6 | **Lone-edge centering.** If exactly one line attaches to a node side, it attaches at that side's center (± 4 px). Prefer moving/aligning the *component* so the line is straight over bending the line. | `offCenter` score; centering tests |
 | I7 | **Readable labels.** A line label straddles its line (centered on it), sits over a background pill so the line doesn't strike through the glyphs, and keeps ≥ 14 px from arrowheads and other objects. | label tests in `route.test.ts` |
 | I8 | **Fan nesting.** Edges fanning out of (or into) the same node must not cross *each other*. | V6.2 sibling-fan test in `arrange.test.ts` |
+| I9 | **Band separators.** When `arrange band` is active (Hotfix 14 W2), for each consecutive band pair (A, B) every member of A ranks before every member of B along the rank axis (`maxRank(A) < minRank(B)`). One violation unit per band boundary, scored by the spacing race / repair loop as a first-class constraint (a hard rule, like a user `before`). | `perRule.I9` in `audit.ts`; band tests in `architecture.test.ts` |
 
 ### 1.2 Objectives (minimize, in this order)
 

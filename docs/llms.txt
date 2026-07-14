@@ -40,7 +40,7 @@ destroy: `create participant B`, `destroy B`. Layers: `layer app A, B` +
 
 # Workflow diagrams (diagram workflow)
 
-Flowcharts; layout is edge-driven. Directives: `direction TB` (default) | `LR`.
+Flowcharts; layout is edge-driven. Directives: `direction TD` (default) | `LR` (`TB` = alias for `TD`).
 
 Node kinds: `start` (pill), `stop` (pill, 3px), `task` (rect), `decision`
 (diamond), `subprocess` (double-border rect), `input`/`output` (parallelogram),
@@ -71,14 +71,31 @@ cylinder), `storage` (folded corner), `function` («fn»), `external` (dashed),
 
 Zones (nestable, max depth 4): `zone "Edge"\n  ...\nend zone`. Typed zones
 (Phase 3): `zone vpc "Prod VPC"` — kinds `aws-cloud`, `region`, `az`, `vpc`,
-`subnet-public`, `subnet-private`, `security-group`, `asg`, `account`.
+`subnet-public`, `subnet-private`, `security-group`, `asg`, `account`,
+`gcp-cloud`, `gcp-project`.
 
 Icon nodes: `iconpack aws` then `aws.lambda "Fn" as F`, `aws.s3 "Uploads" as S3`,
-`aws.alb "LB" as ALB` (alias). Unknown icons degrade to a generic node with an
-«aws.name» tag. Full manifest: `davinci icons list aws` or docs/icons-aws.md.
+`aws.alb "LB" as ALB` (alias). Three packs: `aws` (303 services, official AWS
+Architecture Icons), `tech` (193 technology logos, e.g. `tech.postgres`,
+`tech.kafka`, `tech.k8s`), `gcp` (216 Google Cloud services, e.g. `gcp.gke`,
+`gcp.gcs`). Unknown icons degrade to a generic node with an «pack.name» tag.
+Full manifests: `davinci icons list <pack>` or docs/icons-{aws,tech,gcp}.md.
 
 Edges: same grammar; labels = protocol/verb. `-->` = async, `<->` allowed
-(arrowheads both ends). Layers: `layer edge Web, GW` + `layerstyle` (legend).
+(arrowheads both ends). `=>` = emphasis (hot path: heavy solid, drawn above
+normal edges), `<=>` = bidirectional emphasis (`==>` is an error). Layers:
+`layer serving "Reco serving": A, B` (optional label, optional `#primary
+#background` pair, optional `:`) + `layerstyle` (legend); a colorless layer is
+auto-colored from a palette. `layers auto` derives a default layer per node kind
+(clients/services/data/messaging/external) + legend with no config (icon/`node`
+kinds get none). Zones may take `as Alias` (referenceable as `zone:Alias`).
+Staged arrange: `arrange start clients` / `arrange next services` / `arrange
+last data` order items (layers, node ids, or `zone:<ref>`) into rank-axis stages
+(pure single-layer stages get faint stripes); `arrange zone:<ref> start|next|last`
+scopes a sequence to one zone's children; `arrange band …` is deprecated and
+auto-migrated (DV4008). Empty/unknown item → DV4005, rep claimed by two stages →
+DV4006 (earlier/explicit wins), staged unlayered node → DV4007 lint.
+Explicitly-layered icon nodes render their label in a color chip.
 
 # Diagnostics (stable codes)
 
@@ -89,7 +106,11 @@ DV1004 start has inbound / stop has outbound · DV2001 `end zone` without open
 zone · DV2002 zone never closed (auto-close) · DV2003 unknown zone kind ·
 DV3001 unknown icon · DV3002 unknown iconpack · DV4001 contradictory arrange
 constraint (later line loses) · DV4002 arrange references unknown id (dropped) ·
-DV4003 align unsatisfiable · DV4004 graph exceeded tidy-tier caps.
+DV4003 align unsatisfiable · DV4004 graph exceeded tidy-tier caps ·
+DV4005 staged/band item names an unknown/empty layer or unknown/ambiguous
+`zone:` ref (item or sequence dropped) · DV4006 rep claimed by two stages
+(earlier stage / explicit zone wins) · DV4007 staged node has no layer (lint) ·
+DV4008 `arrange band` deprecated (auto-migrated to staged sequence).
 
 # Layout-tuning loop (agents)
 
