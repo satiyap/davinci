@@ -70,7 +70,7 @@ export interface EdgeSpec { from: string; to: string; label?: string; }
 export interface ZoneRect { id: string; x: number; y: number; w: number; h: number; }
 
 export interface PlanCtx {
-  direction: 'TB' | 'LR';
+  direction: 'TD' | 'LR';
   /** Expensive crossing minimization used by tidy architecture layouts. */
   optimize?: boolean;
   /** Legal port zone (range along the side) or null when the side is illegal. */

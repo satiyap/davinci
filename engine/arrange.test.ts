@@ -210,7 +210,7 @@ describe('H3 — source tightening pulls pure sources toward consumers', () => {
       { from: 'A', to: 'B' }, { from: 'B', to: 'C' }, { from: 'C', to: 'D' },
       { from: 'D', to: 'Target' }, { from: 'S', to: 'Target' },
     ];
-    const r = arrange(items, edges, emptyC, { direction: 'TB', quality: 'tidy' });
+    const r = arrange(items, edges, emptyC, { direction: 'TD', quality: 'tidy' });
     // S must be one rank above Target (adjacent), not stranded at rank 0.
     expect(r.pos.get('S')!.y).toBe(r.pos.get('D')!.y);
     expect(r.pos.get('S')!.y).toBeLessThan(r.pos.get('Target')!.y);
@@ -245,7 +245,7 @@ describe('H3 — source tightening pulls pure sources toward consumers', () => {
 
 /** Run both tiers on the same graph for a fast-vs-tidy comparison. */
 function crossingsFor(items: ArrangeItem[], edges: ArrangeEdge[], quality: 'fast' | 'tidy'): number {
-  return arrange(items, edges, emptyC, { direction: 'TB', quality }).metrics.crossings;
+  return arrange(items, edges, emptyC, { direction: 'TD', quality }).metrics.crossings;
 }
 
 describe('arrange — tidy tier is the default', () => {
@@ -254,8 +254,8 @@ describe('arrange — tidy tier is the default', () => {
     const edges = [
       { from: 'n1', to: 'n3' }, { from: 'n2', to: 'n3' }, { from: 'n3', to: 'n4' },
     ];
-    const def = arrange(items, edges, emptyC, { direction: 'TB' });
-    const tidy = arrange(items, edges, emptyC, { direction: 'TB', quality: 'tidy' });
+    const def = arrange(items, edges, emptyC, { direction: 'TD' });
+    const tidy = arrange(items, edges, emptyC, { direction: 'TD', quality: 'tidy' });
     expect(def.metrics.crossings).toBe(tidy.metrics.crossings);
   });
 
@@ -276,8 +276,8 @@ describe('arrange — tidy tier is the default', () => {
       { from: 'B', to: 'E' }, { from: 'B', to: 'F' },
       { from: 'C', to: 'D' }, { from: 'C', to: 'F' },
     ];
-    const normal = arrange(items, edges, emptyC, { direction: 'TB', quality: 'tidy' });
-    const reversed = arrange([...items].reverse(), edges, emptyC, { direction: 'TB', quality: 'tidy' });
+    const normal = arrange(items, edges, emptyC, { direction: 'TD', quality: 'tidy' });
+    const reversed = arrange([...items].reverse(), edges, emptyC, { direction: 'TD', quality: 'tidy' });
     expect(reversed.metrics.crossings).toBe(normal.metrics.crossings);
     expect(reversed.metrics.bends).toBe(normal.metrics.bends);
     expect(reversed.metrics.edgeLength).toBe(normal.metrics.edgeLength);
@@ -289,7 +289,7 @@ describe('arrange — tidy tier is the default', () => {
     const constraints: ArrangeConstraints = {
       sameRank: [], before: [], align: [], order: [['Y', 'X']],
     };
-    const result = arrange(items, edges, constraints, { direction: 'TB', quality: 'tidy' });
+    const result = arrange(items, edges, constraints, { direction: 'TD', quality: 'tidy' });
     expect(result.pos.get('Y')!.x).toBeLessThan(result.pos.get('X')!.x);
   });
 });
@@ -386,13 +386,13 @@ describe('arrange — runtime budget', () => {
     // that. If every sample stays over budget the floor itself is over budget
     // and the gate fails as intended.
     const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-    arrange(items, edges, emptyC, { direction: 'TB', quality: 'tidy' }); // warmup
+    arrange(items, edges, emptyC, { direction: 'TD', quality: 'tidy' }); // warmup
     let best = Infinity;
     const deadline = performance.now() + 120000;
     let backoff = 50;
     while (performance.now() < deadline) {
       const t0 = performance.now();
-      arrange(items, edges, emptyC, { direction: 'TB', quality: 'tidy' });
+      arrange(items, edges, emptyC, { direction: 'TD', quality: 'tidy' });
       best = Math.min(best, performance.now() - t0);
       if (best < 200) break;
       await sleep(backoff);

@@ -1,6 +1,6 @@
 diagram architecture
-title: Request Path (TB)
-direction TB
+title: Request Path (TD)
+direction TD
 
 person User
 gateway "Load Balancer" as LB

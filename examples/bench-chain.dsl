@@ -1,6 +1,6 @@
 diagram workflow
 title: Chain
-direction TB
+direction TD
 start N0
 task "N1" as N1
 task "N2" as N2

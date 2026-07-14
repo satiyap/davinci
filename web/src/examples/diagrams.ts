@@ -179,7 +179,7 @@ Charlie --> Alice: Acknowledgment`,
     description: 'Flowchart with a loop and branch labels',
     code: `diagram workflow
 title: Order Fulfillment
-direction TB
+direction TD
 
 start Begin
 task "Validate order" as Validate

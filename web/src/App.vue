@@ -58,7 +58,7 @@ const errors = computed<Diagnostic[]>(() => parseResult.value?.diagnostics ?? []
 const diagramType = computed(() => parseResult.value?.kind ?? 'sequence');
 
 // Arrange menu: every control edits the DSL text (single source of truth).
-const handleSetDirection = (dir: 'TB' | 'LR') => { code.value = setDirection(code.value, dir); };
+const handleSetDirection = (dir: 'TD' | 'LR') => { code.value = setDirection(code.value, dir); };
 
 // Save to localStorage on code change (debounced)
 let saveTimeout: ReturnType<typeof setTimeout> | null = null;

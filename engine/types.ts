@@ -334,7 +334,7 @@ export interface WfArrangeHints {
  */
 export interface WorkflowModel {
   title?: string;
-  direction: 'TB' | 'LR';
+  direction: 'TD' | 'LR';
   themeName?: string;
   nodes: WfNode[];
   edges: WfEdge[];
@@ -387,7 +387,7 @@ export interface ArchEdge extends Omit<WfEdge, 'isBack'> {
 /** Architecture model — populated when `kind === 'architecture'`. Phase 2. */
 export interface ArchitectureModel {
   title?: string;
-  direction: 'LR' | 'TB';
+  direction: 'LR' | 'TD';
   themeName?: string;
   zones: ArchZone[];
   nodes: ArchNode[];

@@ -11,7 +11,7 @@ const emit = defineEmits<{
   (e: 'export-png'): void;
   (e: 'update:zoom', value: number): void;
   (e: 'show-help'): void;
-  (e: 'set-direction', dir: 'TB' | 'LR'): void;
+  (e: 'set-direction', dir: 'TD' | 'LR'): void;
 }>();
 
 const zoomIn = () => emit('update:zoom', Math.min(props.zoom + 0.25, 3));
@@ -46,7 +46,7 @@ const closeArrange = () => { arrangeOpen.value = false; };
           <div class="menu-group">
             <div class="menu-label">Direction</div>
             <div class="menu-row">
-              <button class="mb" @click="emit('set-direction', 'TB'); closeArrange()">Top → Bottom</button>
+              <button class="mb" @click="emit('set-direction', 'TD'); closeArrange()">Top → Down</button>
               <button class="mb" @click="emit('set-direction', 'LR'); closeArrange()">Left → Right</button>
             </div>
           </div>

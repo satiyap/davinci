@@ -1,6 +1,6 @@
 diagram workflow
 title: Fan
-direction TB
+direction TD
 start S
 task "T1" as T1
 task "T2" as T2

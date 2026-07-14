@@ -38,7 +38,7 @@ export interface ArrangeConstraints {
   align: string[][];
 }
 export interface ArrangeOptions {
-  direction: 'TB' | 'LR';
+  direction: 'TD' | 'LR';
   quality: 'fast' | 'tidy';
   rankGap: number;
   nodeGap: number;
@@ -56,7 +56,7 @@ export interface ArrangeResult {
 import { detectBackEdges, longestPathRanks, sameRankGroups } from './dag';
 
 const DEFAULT_OPTS: ArrangeOptions = {
-  direction: 'TB',
+  direction: 'TD',
   quality: 'tidy',
   rankGap: 44,
   nodeGap: 36,
@@ -136,7 +136,7 @@ function arrangeCore(
   seed: ArrangeSeed = 'declaration',
 ): ArrangeResult {
   const opts: ArrangeOptions = { ...DEFAULT_OPTS, ...optsIn };
-  // For direction LR, internally swap each item's w/h so the TB pipeline
+  // For direction LR, internally swap each item's w/h so the TD pipeline
   // spaces ranks by max width and within-rank by height; we transpose the
   // final positions back. This keeps text horizontal (no SVG rotation).
   const swap = opts.direction === 'LR';

@@ -23,7 +23,7 @@ const WF_PATTERNS = {
   comment: /^\s*#/,
   empty: /^\s*$/,
   title: /^\s*title\s*:?\s+(.+)$/i,
-  direction: /^\s*direction\s+(TB|LR)\s*$/i,
+  direction: /^\s*direction\s+(TD|TB|LR)\s*$/i,
   theme: /^\s*theme\s+(\S+)\s*$/i,
   node: /^\s*(start|stop|task|decision|subprocess|input|output|wait|fork|join)\s+(.+?)(?:\s+as\s+([A-Za-z_]\w*))?\s*$/i,
   edge: /^\s*(.+?)\s*(--?x|<?--?>?>?)\s*(.+?)\s*(?::\s*(.*))?$/,
@@ -59,7 +59,7 @@ export function parseWorkflow(input: string): WorkflowModel {
   const diagnostics: Diagnostic[] = [];
   const hints: WfArrangeHints = { sameRank: [], before: [], order: [], align: [] };
   let title: string | undefined;
-  let direction: 'TB' | 'LR' = 'TB';
+  let direction: 'TD' | 'LR' = 'TD';
   let themeName: string | undefined;
 
   // Lane tracking
@@ -143,7 +143,7 @@ export function parseWorkflow(input: string): WorkflowModel {
 
     // direction
     m = line.match(WF_PATTERNS.direction);
-    if (m) { direction = ((m[1] ?? 'TB').toUpperCase() === 'LR' ? 'LR' : 'TB') as 'TB' | 'LR'; continue; }
+    if (m) { direction = ((m[1] ?? 'TD').toUpperCase() === 'LR' ? 'LR' : 'TD') as 'TD' | 'LR'; continue; }
 
     // arrange hints — match before edges (no arrow present)
     m = line.match(WF_PATTERNS.arrangeRankSame);

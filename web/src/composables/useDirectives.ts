@@ -33,6 +33,6 @@ export function applyDirective(doc: string, pattern: RegExp, newLine: string): s
   return lines.join('\n');
 }
 
-export function setDirection(doc: string, dir: 'TB' | 'LR'): string {
-  return applyDirective(doc, /^\s*direction\s+(TB|LR)\s*$/i, `direction ${dir}`);
+export function setDirection(doc: string, dir: 'TD' | 'LR'): string {
+  return applyDirective(doc, /^\s*direction\s+(TD|TB|LR)\s*$/i, `direction ${dir}`);
 }

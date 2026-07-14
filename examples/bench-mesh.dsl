@@ -1,6 +1,6 @@
 diagram workflow
 title: Mesh
-direction TB
+direction TD
 task "N1" as N1
 task "N2" as N2
 task "N3" as N3

@@ -1,6 +1,6 @@
 diagram workflow
 title: Nested Loops
-direction TB
+direction TD
 start S
 task "A" as A
 task "B" as B

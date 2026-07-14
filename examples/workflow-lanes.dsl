@@ -1,6 +1,6 @@
 diagram workflow
 title: Deployment Pipeline
-direction TB
+direction TD
 
 lane Frontend
   start Kickoff
