@@ -26,7 +26,7 @@ const WF_PATTERNS = {
   direction: /^\s*direction\s+(TB|LR)\s*$/i,
   theme: /^\s*theme\s+(\S+)\s*$/i,
   node: /^\s*(start|stop|task|decision|subprocess|input|output|wait|fork|join)\s+(.+?)(?:\s+as\s+([A-Za-z_]\w*))?\s*$/i,
-  edge: /^\s*(.+?)\s*(<?--?>?>?|--?x)\s*(.+?)\s*(?::\s*(.*))?$/,
+  edge: /^\s*(.+?)\s*(--?x|<?--?>?>?)\s*(.+?)\s*(?::\s*(.*))?$/,
   laneStart: /^\s*lane\s+(.+?)\s*$/i,
   laneEnd: /^\s*end\s*lane\s*$/i,
   noteInline: /^\s*note\s+(left|right)\s+of\s+(.+?)\s*:\s*(.+)$/i,

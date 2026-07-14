@@ -77,6 +77,22 @@ describe('workflow parser — decisions', () => {
   });
 });
 
+describe('workflow parser — arrow grammar', () => {
+  test('`-x` parses as a cross-head abort edge (not a mis-split target)', () => {
+    const m = wf('task A\ntask B\nA -x B: abort');
+    expect(m.diagnostics.some((d) => d.code === 'DV1001')).toBe(false);
+    const e = m.edges.find((x) => x.from === 'A' && x.to === 'B');
+    expect(e).toBeTruthy();
+    expect(e!.arrowHead).toBe('cross');
+  });
+  test('`--x` is a dashed cross edge', () => {
+    const m = wf('task A\ntask B\nA --x B');
+    const e = m.edges.find((x) => x.from === 'A' && x.to === 'B');
+    expect(e!.arrowHead).toBe('cross');
+    expect(e!.arrowType).toBe('dashed');
+  });
+});
+
 describe('workflow parser — arrange hints', () => {
   test('all four forms parse', () => {
     const m = wf(`
