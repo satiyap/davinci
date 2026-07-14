@@ -1,6 +1,51 @@
-export const helpSections: { title: string; code: string }[] = [
+export const helpSections: { title: string; group: string; code: string }[] = [
+  {
+    title: 'Diagram Types',
+    group: 'Getting Started',
+    code: `# The first meaningful line may declare the diagram type:
+#   diagram sequence      (the default when omitted)
+#   diagram workflow      (a flowchart)
+#   diagram architecture  (static structure: zones + nodes)
+#
+# All three share: title:, theme, # comments, "Name" as Alias,
+# the arrow grammar (-> --> <-> : label), and block ... end grouping.
+# They do NOT share layout.
+
+diagram sequence
+title: Sequence is the default
+
+participant A
+participant B
+A -> B: request
+B --> A: response`,
+  },
+  {
+    title: 'Themes',
+    group: 'Getting Started',
+    code: `diagram architecture
+title: Themes
+theme ocean
+
+# Built-in themes: default, vivid, corporate, ocean, earth, neon, casual.
+# Set one with "theme <name>". "casual" renders a hand-drawn sketch look.
+layers auto
+
+person User
+app "Web App" as Web
+gateway "API GW" as GW
+service "Orders" as Orders
+database "Orders DB" as DB
+cache "Cache" as Cache
+
+User -> Web
+Web -> GW
+GW -> Orders
+Orders -> DB
+Orders -> Cache`,
+  },
   {
     title: 'Participants',
+    group: 'Sequence',
     code: `title: Participant Types
 
 participant Default
@@ -25,6 +70,7 @@ actor StyledActor #lightyellow #green;2`,
   },
   {
     title: 'Messages & Arrows',
+    group: 'Sequence',
     code: `title: Arrow Types
 
 participant A
@@ -47,6 +93,7 @@ A -> B: No text arrow`,
   },
   {
     title: 'Non-Instantaneous Messages (Delays)',
+    group: 'Sequence',
     code: `title: Delayed Messages
 
 participant Client
@@ -65,6 +112,7 @@ Client (5)x-- Server: Lost message`,
   },
   {
     title: 'Activation & Deactivation',
+    group: 'Sequence',
     code: `title: Activations
 
 participant Client
@@ -92,6 +140,7 @@ autoactivate off`,
   },
   {
     title: 'Notes (note, box, abox, rbox)',
+    group: 'Sequence',
     code: `title: Note Shapes & Positions
 
 participant Alice
@@ -127,6 +176,7 @@ end note`,
   },
   {
     title: 'Fragments (alt, opt, loop, par, etc.)',
+    group: 'Sequence',
     code: `title: Fragment Types
 
 participant User
@@ -170,6 +220,7 @@ end`,
   },
   {
     title: 'Create & Destroy',
+    group: 'Sequence',
     code: `title: Create & Destroy
 
 participant Client
@@ -184,6 +235,7 @@ Server --> Client: Response`,
   },
   {
     title: 'Spacing & Dividers',
+    group: 'Sequence',
     code: `title: Spacing & Dividers
 
 participant A
@@ -229,6 +281,7 @@ A -> B: After tear`,
   },
   {
     title: 'Autonumbering',
+    group: 'Sequence',
     code: `title: Autonumbering
 
 participant A
@@ -258,6 +311,7 @@ B -> C: Number 110`,
   },
   {
     title: 'Participant Boxes & Groups',
+    group: 'Sequence',
     code: `title: Boxes & Groups
 
 box "Frontend" #e3f2fd
@@ -283,6 +337,7 @@ App --> Browser: Update UI`,
   },
   {
     title: 'Global Styles',
+    group: 'Sequence',
     code: `title: Global Styles
 
 # Default style for all participants
@@ -305,6 +360,7 @@ Special -> Alice: From special`,
   },
   {
     title: 'Lifeline & Activation Styles',
+    group: 'Sequence',
     code: `title: Lifeline & Activation Styles
 
 participant A
@@ -334,6 +390,7 @@ deactivate B`,
   },
   {
     title: 'Text Formatting',
+    group: 'Sequence',
     code: `title: Text Formatting
 
 participant Alice
@@ -355,6 +412,7 @@ note over Alice: **Formatted** notes\\n//also work//`,
   },
   {
     title: 'Multiline Title',
+    group: 'Sequence',
     code: `title: System Architecture\\nMicroservices Communication\\nv2.1
 
 participant ServiceA
@@ -368,6 +426,7 @@ ServiceB --> ServiceA: Aggregate`,
   },
   {
     title: 'Bottom Participants & Spacing',
+    group: 'Sequence',
     code: `title: Layout Options
 
 # Show participants at bottom too
@@ -390,6 +449,7 @@ Charlie --> Alice: Reply back`,
   },
   {
     title: 'Frames',
+    group: 'Sequence',
     code: `title: Frame Example
 
 frame "System Boundary" #f5f5f5
@@ -411,6 +471,7 @@ end frame`,
   },
   {
     title: 'Complex Example',
+    group: 'Sequence',
     code: `title: E-Commerce Order Flow\\nMicroservices Architecture
 
 participantstyle #f5f5f5 #666;1
@@ -488,6 +549,7 @@ deactivate Gateway`,
   },
   {
     title: 'OTT Video Streaming',
+    group: 'Sequence',
     code: `title: OTT Video Playback
 
 frame "Video Streaming Platform"
@@ -567,6 +629,7 @@ deactivate App`,
   },
   {
     title: 'Food Delivery Order Flow',
+    group: 'Sequence',
     code: `title: Food Delivery Order Flow
 
 layerstyle "Customer" as customer #D97706 #FEF3C7
@@ -635,6 +698,7 @@ deactivate MobileApp`,
   },
   {
     title: 'CI/CD Pipeline (Default + Layers)',
+    group: 'Sequence',
     code: `title: CI/CD Pipeline
 theme vivid
 
@@ -683,52 +747,209 @@ deactivate Jenkins
 deactivate GitHub`,
   },
   {
-    title: 'Workflow Diagrams',
+    title: 'Overview',
+    group: 'Workflow',
     code: `diagram workflow
-title: Workflow Diagrams
-direction TB
+title: Workflow Overview
+direction TD
 
-# Node kinds
+# A flowchart. Layout is edge-driven: nodes are placed by their
+# edges, not by statement order. Default direction is TD (top-down);
+# LR transposes to left-right.
+
+start Begin
+task "Validate order" as Validate
+decision "In stock?" as Stock
+task "Ship items" as Ship
+subprocess "Backorder flow" as Backorder
+stop Done
+
+Begin -> Validate
+Validate -> Stock
+Stock -> Ship: yes
+Stock -> Backorder: no
+Backorder -> Stock: restocked
+Ship -> Done`,
+  },
+  {
+    title: 'Node Kinds',
+    group: 'Workflow',
+    code: `diagram workflow
+title: Workflow Node Kinds
+direction TD
+
+# Every flowchart node kind and its shape:
 start Start
 stop Finish
 task "A task" as T
 decision "Choose?" as D
-subprocess "Sub" as Sub
-input "Input" as In
-output "Output" as Out
-wait "Wait" as W
+subprocess "Subprocess" as Sub
+input "Read input" as In
+output "Write output" as Out
+wait "Await event" as W
 fork Fork
 join Join
 
-# Edges (labels optional)
-Start -> T
+Start -> In
+In -> T
 T -> D
 D -> Sub: yes
 D -> Out: no
-Sub -> Finish
-
-# Swimlanes
-lane Frontend
-  task "UI" as UI
-end lane
-lane Backend
-  task "API" as API
-end lane
-UI -> API
-
-# Arrange hints
-arrange rank same UI, API
-arrange T before D
-arrange order T, D, Sub
-arrange align T, Sub
-
-# Notes (left/right only in workflow)
-note right of T: a note`,
+Sub -> Fork
+Fork -> W
+Fork -> Out
+W -> Join
+Out -> Join
+Join -> Finish`,
   },
   {
-    title: 'Architecture Diagrams',
+    title: 'Edges & Labels',
+    group: 'Workflow',
+    code: `diagram workflow
+title: Workflow Edges
+direction TD
+
+start Begin
+decision "Valid?" as Check
+task "Process" as Proc
+task "Compensate" as Comp
+task "Abort" as Abort
+stop Done
+
+# Solid = normal flow, labels become branch names on a decision
+Begin -> Check
+Check -> Proc: yes
+
+# Dashed (-->) convention: failure / compensation path
+Check --> Comp: no
+
+# Cross-head (-x) convention: abort / terminate
+Comp -x Abort: give up
+
+# A #color token in the label styles the edge
+Proc -> Done: #16A34A success
+Abort -> Done`,
+  },
+  {
+    title: 'Swimlanes',
+    group: 'Workflow',
+    code: `diagram workflow
+title: Swimlanes
+direction TD
+
+# Lanes group node declarations. Lanes must not nest.
+start Begin
+
+lane Frontend #EFF6FF
+  task "Submit form" as Submit
+  output "Show result" as Result
+end lane
+
+lane Backend #F0FDF4
+  task "Validate" as Validate
+  decision "OK?" as OK
+  task "Persist" as Save
+end lane
+
+lane Data #FEF3C7
+  task "Write DB" as DB
+end lane
+
+stop Done
+
+Begin -> Submit
+Submit -> Validate
+Validate -> OK
+OK -> Save: yes
+OK -> Result: no
+Save -> DB
+DB -> Result
+Result -> Done`,
+  },
+  {
+    title: 'Notes',
+    group: 'Workflow',
+    code: `diagram workflow
+title: Workflow Notes
+direction TD
+
+start Begin
+task "Reserve stock" as Reserve
+task "Charge card" as Charge
+stop Done
+
+Begin -> Reserve
+Reserve -> Charge
+Charge -> Done
+
+# Only left/right are rendered in workflow (over/across degrade to right)
+note right of Reserve: holds inventory for 15 min
+note left of Charge
+  multiline note:
+  retried up to 3 times
+end note`,
+  },
+  {
+    title: 'Arrange Hints',
+    group: 'Workflow',
+    code: `diagram workflow
+title: Arrange Hints
+direction TD
+
+start Begin
+task "Step A" as A
+task "Step B" as B
+task "Step C" as C
+task "Aside" as Aside
+stop Done
+
+Begin -> A
+A -> B
+B -> C
+A -> Aside
+C -> Done
+Aside -> Done
+
+# Hints feed the auto-arrange pipeline; they never error.
+# force B and Aside onto one rank
+arrange rank same B, Aside
+# rank(A) < rank(C)
+arrange A before C
+# fixed left->right order within a rank
+arrange order A, B, C
+# same column (TD) / row (LR)
+arrange align A, B, C`,
+  },
+  {
+    title: 'Full Example',
+    group: 'Workflow',
+    code: `diagram workflow
+title: Order Fulfillment
+direction TD
+
+start Begin
+task "Validate order" as Validate
+input "Payment details" as Pay
+decision "In stock?" as Stock
+task "Ship items" as Ship
+subprocess "Backorder flow" as Backorder
+wait "Await restock" as Wait
+stop Done
+
+Begin -> Validate
+Validate -> Pay
+Pay -> Stock
+Stock -> Ship: yes
+Stock -> Backorder: no
+Backorder -> Wait
+Wait -> Stock: restocked
+Ship -> Done`,
+  },
+  {
+    title: 'Overview',
+    group: 'Architecture',
     code: `diagram architecture
-title: Architecture Diagrams
+title: Architecture Overview
 direction LR
 
 # Node kinds
@@ -765,5 +986,227 @@ API <-> Q: events
 # Layers (legend + color groups)
 layer edge Web
 layer data Store`,
+  },
+  {
+    title: 'Node Kinds & Zones',
+    group: 'Architecture',
+    code: `diagram architecture
+title: Node Kinds & Zones
+direction TD
+
+# Every built-in node kind has its own shape + stereotype tag
+person Customer
+actor "External System" as Ext2
+service "Order Service" as Orders
+app "Mobile App" as Mobile
+gateway "API Gateway" as GW
+database "Orders DB" as DB
+cache "Session Cache" as Cache
+queue "Event Bus" as Bus
+storage "Blob Store" as Blob
+function "Resize Fn" as Fn
+external "Stripe" as Stripe
+node "Plain Box" as Plain
+
+# Zones are nestable containers (max depth 4). An "as Alias" makes a
+# zone referenceable from arrange hints (see Staged & Scoped Arrange).
+zone "Production VPC" as VPC
+  gateway "Load Balancer" as LB
+  zone "App Tier"
+    service "Web API" as WebAPI
+    service "Worker" as Worker
+  end zone
+  zone "Data Tier"
+    database "Postgres" as PG
+    cache "Redis" as Redis
+  end zone
+end zone
+
+Mobile -> LB: HTTPS
+LB -> WebAPI
+WebAPI -> PG: SQL
+WebAPI -> Redis: cache
+Worker -> Bus: publish`,
+  },
+  {
+    title: 'Edges & Emphasis',
+    group: 'Architecture',
+    code: `diagram architecture
+title: Edge Styles & Emphasis
+direction LR
+
+service "Frontend" as FE
+gateway "Gateway" as GW
+service "Auth" as Auth
+service "Orders" as Orders
+database "DB" as DB
+queue "Events" as Q
+
+# Solid = sync call, dashed (-->) = async by convention
+FE -> GW: request
+GW --> Q: emit event
+
+# Bidirectional edge draws arrowheads at both ends
+GW <-> Auth: token exchange
+
+# Emphasis edges (=>) mark the hot path: heavier, darker stroke
+# drawn above normal edges. <=> is bidirectional emphasis.
+GW => Orders: place order
+Orders => DB: write
+Orders <=> Auth: verify
+
+# Note: ==> is an error (use => instead)`,
+  },
+  {
+    title: 'Icon Packs (AWS / GCP / tech)',
+    group: 'Architecture',
+    code: `diagram architecture
+title: Icon Packs
+direction LR
+iconpack aws
+
+# Declare intent with "iconpack", then use vendor refs as node kinds.
+# AWS: aws.<service>  ·  GCP: gcp.<service>  ·  tech: tech.<tool>
+# Short aliases resolve to verbose refs (aws.sns, aws.s3, tech.k8s…).
+
+person User
+aws.apigateway "API Gateway" as GW
+aws.lambda "Handler" as Fn
+aws.dynamodb "Table" as DB
+aws.simple-notification-service "Notifications" as SNS
+aws.s3 "Assets" as S3
+
+User -> GW: HTTPS
+GW -> Fn: invoke
+Fn -> DB: read/write
+Fn --> SNS: publish
+Fn -> S3: store
+
+# An icon node with an EXPLICIT layer renders its label in a
+# color chip (see Custom Layers & Palette).
+layer serving Fn, GW`,
+  },
+  {
+    title: 'Layers auto (kind-derived colors)',
+    group: 'Architecture',
+    code: `diagram architecture
+title: Layers Auto
+direction TD
+
+# "layers auto" derives a color layer for every node from its kind
+# and renders a legend — zero styling config. It is opt-in; without
+# it a diagram renders uncolored exactly as before.
+layers auto
+
+# clients = person, actor, app
+person Customer
+app "Web App" as Web
+
+# services = service, gateway, function
+gateway "API GW" as GW
+service "Orders" as Orders
+function "Fraud" as Fraud
+
+# data = database, cache, storage
+database "Orders DB" as DB
+cache "Cache" as Cache
+
+# messaging = queue
+queue "Event Bus" as Bus
+
+# external = external
+external "Stripe" as Stripe
+
+Customer -> Web
+Web -> GW
+GW -> Orders
+Orders -> DB
+Orders -> Cache
+Orders -> Bus
+GW -> Fraud
+GW --> Stripe
+
+# (node + icon kinds get no default layer)`,
+  },
+  {
+    title: 'Custom Layers & Palette',
+    group: 'Architecture',
+    code: `diagram architecture
+title: Custom Layers & Palette
+direction TD
+
+external "Upstream" as Up
+service "Ingest" as Ingest
+service "Enrich" as Enrich
+service "Rank" as Rank
+database "Feature Store" as Feats
+database "Metrics" as Metrics
+
+Up --> Ingest
+Ingest -> Enrich
+Enrich -> Rank
+Rank -> Feats
+Metrics -> Rank
+
+# Unified layer syntax:
+#   layer <name> ["Label"] [#primary #background] [:] <ids...>
+# A layer with NO colors is auto-colored from a built-in palette
+# by declaration order, so a label-only layer still tints its nodes.
+layer content "Content platform": Up, Ingest, Enrich
+layer serving "Reco serving": Rank
+
+# Explicit colors win over the palette:
+layer data #15803D #DCFCE7: Feats, Metrics
+
+# Legacy form (no label/colors) still works:
+#   layer edge Web, GW
+# You can also define colors separately:
+#   layerstyle "Reco serving" as serving #B45309 #FEF3C7`,
+  },
+  {
+    title: 'Staged & Scoped Arrange',
+    group: 'Architecture',
+    code: `diagram architecture
+title: Staged & Scoped Arrange
+direction TD
+
+external "Upstream" as Up
+service "Ingest" as Ingest
+service "Enrich" as Enrich
+
+zone "Serving path" as Serve
+  service "Pre Process" as Pre
+  service "Rank" as Rank
+  service "Post Filter" as Post
+  gateway "Endpoint" as EP
+end zone
+
+database "Feature Store" as Feats
+database "Model Metrics" as Metrics
+
+Up --> Ingest
+Ingest -> Enrich
+Enrich -> Feats
+EP => Pre
+Pre => Rank
+Rank => Post
+Pre -> Feats
+Metrics -> Rank
+
+layer content "Content platform": Up, Ingest, Enrich
+layer serving "Reco serving": Pre, Rank, Post, EP
+layer data "Data stores": Feats, Metrics
+
+# Staged arrange orders items into rank-axis STAGES. Items can be
+# layer names, node ids, or zone:<ref>. A pure single-layer stage
+# gets a faint labelled stripe.
+arrange start content
+arrange next serving
+arrange last data
+
+# Scope a sequence to one zone's direct children with zone:<ref>:
+arrange zone:Serve start EP
+arrange zone:Serve next Pre, Rank
+arrange zone:Serve last Post`,
   },
 ];

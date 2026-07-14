@@ -14,6 +14,28 @@ const svg = computed(() => {
   if (!section.value) return '';
   return renderDiagram(parseDiagram(section.value.code));
 });
+
+// Group sections in declaration order, preserving each section's original
+// index so clicks map back to the flat helpSections array.
+const groups = computed(() => {
+  const out: { name: string; items: { title: string; index: number }[] }[] = [];
+  helpSections.forEach((s, i) => {
+    let g = out.find((x) => x.name === s.group);
+    if (!g) { g = { name: s.group, items: [] }; out.push(g); }
+    g.items.push({ title: s.title, index: i });
+  });
+  return out;
+});
+
+// Collapsible groups: all expanded by default; toggling flips one open/closed.
+const collapsed = ref<Record<string, boolean>>({});
+const toggle = (name: string) => { collapsed.value[name] = !collapsed.value[name]; };
+
+// Selecting a section from any group also makes sure its group is open.
+const select = (index: number, group: string) => {
+  activeIndex.value = index;
+  collapsed.value[group] = false;
+};
 </script>
 
 <template>
@@ -25,13 +47,26 @@ const svg = computed(() => {
       </div>
       <div class="help-body">
         <nav class="help-nav">
-          <button
-            v-for="(s, i) in helpSections"
-            :key="i"
-            class="nav-item"
-            :class="{ active: i === activeIndex }"
-            @click="activeIndex = i"
-          >{{ s.title }}</button>
+          <div v-for="g in groups" :key="g.name" class="nav-group">
+            <button
+              class="nav-group-title"
+              :aria-expanded="!collapsed[g.name]"
+              @click="toggle(g.name)"
+            >
+              <span class="chevron" :class="{ collapsed: collapsed[g.name] }">▸</span>
+              {{ g.name }}
+              <span class="count">{{ g.items.length }}</span>
+            </button>
+            <template v-if="!collapsed[g.name]">
+              <button
+                v-for="item in g.items"
+                :key="item.index"
+                class="nav-item"
+                :class="{ active: item.index === activeIndex }"
+                @click="select(item.index, g.name)"
+              >{{ item.title }}</button>
+            </template>
+          </div>
         </nav>
         <div class="help-content">
           <div class="help-code">
@@ -103,6 +138,41 @@ const svg = computed(() => {
   border-right: 1px solid #e5e7eb;
   overflow-y: auto;
   padding: 8px;
+}
+.nav-group + .nav-group {
+  margin-top: 6px;
+}
+.nav-group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 12px 4px;
+  border: none;
+  background: none;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #9ca3af;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.nav-group-title:hover { background: #f9fafb; color: #6b7280; }
+.chevron {
+  display: inline-block;
+  font-size: 9px;
+  transition: transform 0.12s ease;
+  transform: rotate(90deg);
+}
+.chevron.collapsed { transform: rotate(0deg); }
+.count {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 600;
+  color: #cbd5e1;
 }
 .nav-item {
   display: block;
