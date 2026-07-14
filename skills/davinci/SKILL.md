@@ -17,7 +17,9 @@ engine the web app runs).
 References:
 - [references/dsl-reference.md](references/dsl-reference.md) — full DSL syntax (all three types)
 - [references/llms.txt](references/llms.txt) — compact LLM-optimized reference
-- [references/icons-aws.md](references/icons-aws.md) — AWS icon name manifest
+- [references/icons-aws.md](references/icons-aws.md) — AWS icon name manifest (303 services)
+- [references/icons-tech.md](references/icons-tech.md) — tech logo manifest (193 technologies)
+- [references/icons-gcp.md](references/icons-gcp.md) — GCP icon name manifest (216 services)
 
 ## Choosing a diagram type
 
